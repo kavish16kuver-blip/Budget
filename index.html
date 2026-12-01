@@ -2404,6 +2404,8 @@ ${JSON.stringify(digest, null, 2)}`;
       if (!file) return;
 
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      scannedItems = [];
+      renderScannedItems();
       resetPreviewWrappers();
 
       if (isPdf) {
@@ -2464,6 +2466,7 @@ ${JSON.stringify(digest, null, 2)}`;
             await page.render({ canvasContext: ctx, viewport }).promise;
             const ocrRes = await Tesseract.recognize(canvas.toDataURL('image/png'), 'eng');
             fullText = ocrRes.data.text || '';
+            extractedPdfText = fullText;
           }
           document.getElementById('rawPdfTextDrawer').textContent = fullText.trim() || '[No selectable text or OCR text found.]';
           document.getElementById('toggleRawTextBtn').classList.remove('hidden');
@@ -2485,7 +2488,7 @@ ${JSON.stringify(digest, null, 2)}`;
           document.getElementById('receiptPreviewImg').src = uploadedImageBase64;
           document.getElementById('receiptPreviewWrapper').classList.remove('hidden');
           document.getElementById('extractBtn').disabled = false;
-          document.getElementById('scanStatusText').textContent = 'Receipt image loaded. Click "Extract Transactions Now".';
+          document.getElementById('scanStatusText').textContent = 'Image loaded. Click "Extract Transactions Now".';
         };
         reader.readAsDataURL(file);
       }
@@ -2517,6 +2520,7 @@ ${JSON.stringify(digest, null, 2)}`;
       if (matchedRule) {
         return { category: matchedRule.category, source: 'rule', keyword: matchedRule.keyword };
       }
+      const d = (desc || '').toLowerCase();
       if (d.includes('newworld') || d.includes('mh ') || d.includes('extra') || d.includes('rb patel') || d.includes('shop n save') || d.includes('supermarket') || d.includes('market') || d.includes('rice') || d.includes('milk') || d.includes('chicken')) return { category: 'Groceries & Market', source: 'builtin' };
       if (d.includes('efl') || d.includes('water authority') || d.includes('waf') || d.includes('digicel') || d.includes('vodafone') || d.includes('topup') || d.includes('recharge') || d.includes('electricity')) return { category: 'Utilities & Telecom', source: 'builtin' };
       if (d.includes('fuel') || d.includes('totalenergies') || d.includes('mobil') || d.includes('pacific energy') || d.includes('bus') || d.includes('taxi') || d.includes('ltsa')) return { category: 'Transport & Fuel', source: 'builtin' };
@@ -2632,7 +2636,7 @@ ${JSON.stringify(payloadItems)}`;
 
       const upperText = rawText.toUpperCase();
       let detectedChannel = defaultChannel;
-      if (upperText.includes('M-PAISA') || upperText.includes('MPAISA') || upperText.includes('VODAFONE FIJI')) {
+      if (upperText.includes('M-PAISA') || upperText.includes('MPAISA') || upperText.includes('VODAFONE FIJI') || upperText.includes('DIGITAL FINANCIAL SERVICES')) {
         detectedChannel = 'M-PAiSA';
         document.getElementById('scannedChannel').value = 'M-PAiSA';
       } else if (upperText.includes('BANK OF SOUTH PACIFIC') || upperText.includes('BSP')) {
@@ -2646,17 +2650,18 @@ ${JSON.stringify(payloadItems)}`;
         document.getElementById('scannedChannel').value = 'Westpac';
       }
 
-      // Date patterns: YYYY-MM-DD, DD/MM/YYYY, DD/MM/YY, DD-MM-YYYY, DD MMM YYYY, DD-MMM-YY, MMM DD YYYY
       const dateRegex = /(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|\d{1,2}[\s\-](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s\-]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{2,4})/i;
-      // Amount patterns: optional FJD/$, signed or unsigned, with 2 decimals (e.g., 45.00, 1,250.50, -45.00, $45.00, FJD 45.00)
       const amountRegex = /(?:FJD\s*|\$\s*)?(-?\d{1,3}(?:,\d{3})*\.\d{2}|-?\d+\.\d{2})\s*(DR|CR|Dr|Cr)?/g;
 
-      // Group multi-line rows: whenever a line starts with or contains a date, start a record; append continuation lines until next date
+      const isStatementHeaderOrSummary = (line) => {
+        return /^(opening balance|closing balance|available balance|ledger balance|statement period|account number|account name|wallet number|mobile number|tin\s*:|from\s*:|to\s*:|total credit|total debit|page \d+ of|date\s+description|tran date|digital financial services pte ltd m-?paisa account statement|168 princes road)/i.test(line);
+      };
+
       const mergedBlocks = [];
       let currentBlock = null;
 
       rawLines.forEach(line => {
-        if (/^(opening balance|closing balance|available balance|ledger balance|statement period|account number|account name|wallet number|page \d+ of|date\s+description|tran date)/i.test(line)) {
+        if (isStatementHeaderOrSummary(line)) {
           return;
         }
         const hasDate = dateRegex.test(line);
@@ -2664,8 +2669,7 @@ ${JSON.stringify(payloadItems)}`;
           if (currentBlock) mergedBlocks.push(currentBlock);
           currentBlock = line;
         } else if (currentBlock) {
-          // Append up to 2 continuation lines (e.g. wrapped merchant name or amount on next line)
-          if (currentBlock.length < 220) {
+          if (currentBlock.length < 240) {
             currentBlock += ' ' + line;
           }
         }
@@ -2673,18 +2677,16 @@ ${JSON.stringify(payloadItems)}`;
       if (currentBlock) mergedBlocks.push(currentBlock);
 
       mergedBlocks.forEach(block => {
+        if (isStatementHeaderOrSummary(block)) return;
         const dateMatch = block.match(dateRegex);
         if (!dateMatch) return;
 
-        // Strip timestamps like 14:23:05 so they don't interfere
         const cleanedBlock = block.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\b/gi, ' ');
         const amounts = [...cleanedBlock.matchAll(amountRegex)];
         if (amounts.length === 0) return;
 
         const isoDate = normalizeStatementDate(dateMatch[1]);
 
-        // If a row has multiple numbers (e.g. Debit/Amount AND Running Balance at the end),
-        // the first non-zero amount is the transaction amount, while the last is usually running balance.
         let chosenMatch = amounts[0];
         if (amounts.length >= 2) {
           const firstVal = Math.abs(parseFloat(amounts[0][1].replace(/,/g, '')));
@@ -2705,7 +2707,6 @@ ${JSON.stringify(payloadItems)}`;
         }
         numVal = Math.abs(numVal);
 
-        // Remove date and all matched numbers from description
         let desc = cleanedBlock.replace(dateMatch[0], ' ');
         amounts.forEach(m => {
           desc = desc.replace(m[0], ' ');
@@ -2716,7 +2717,7 @@ ${JSON.stringify(payloadItems)}`;
           .replace(/\s+/g, ' ')
           .trim();
 
-        if (!desc || desc.length < 2) desc = 'Statement Transaction';
+        if (!desc || desc.length < 2) desc = 'M-PAiSA Transaction';
 
         if (numVal > 0) {
           const cleanDesc = desc.slice(0, 70);
@@ -2740,6 +2741,10 @@ ${JSON.stringify(payloadItems)}`;
 
     async function processUploadedFile() {
       const status = document.getElementById('scanStatusText');
+      scannedItems = [];
+      renderScannedItems();
+      scannedItems = [];
+      renderScannedItems();
       const beamImg = document.getElementById('scannerBeam');
       const beamPdf = document.getElementById('pdfScannerBeam');
       beamImg.classList.remove('hidden');
@@ -2815,8 +2820,14 @@ ${JSON.stringify(payloadItems)}`;
           beamImg.classList.add('hidden');
           beamPdf.classList.add('hidden');
         }
-        if (uploadedFileType === 'pdf' && extractedPdfText) {
+        if (uploadedFileType === 'pdf') {
           const defaultChan = document.getElementById('scannedChannel').value;
+          if (!extractedPdfText || !extractedPdfText.trim()) {
+            scannedItems = [{ date: getTodayISO(), desc: 'Manual PDF Entry (No selectable text found)', category: 'Shopping & Apparel', type: 'expense', amount: 0, channel: defaultChan }];
+            renderScannedItems();
+            status.textContent = 'No text could be extracted from this PDF (it may be scanned or password-protected). Enter a Gemini API key or add rows manually.';
+            return;
+          }
           const parsedRows = parseStatementTextLocally(extractedPdfText, defaultChan);
           if (parsedRows.length > 0) {
             scannedItems = parsedRows;
@@ -2856,6 +2867,32 @@ ${JSON.stringify(payloadItems)}`;
             renderScannedItems();
             status.textContent = 'PDF read, but table format varied. Add a Gemini API key for universal layout AI parsing or edit rows manually.';
           }
+        } else if (uploadedFileType === 'image') {
+          const defaultChan = document.getElementById('scannedChannel').value;
+          if (uploadedImageBase64 && window.Tesseract) {
+            beamImg.classList.remove('hidden');
+            status.textContent = 'No Gemini API key set — running offline OCR on uploaded image...';
+            try {
+              const ocrRes = await Tesseract.recognize(uploadedImageBase64, 'eng');
+              const ocrText = ocrRes?.data?.text || '';
+              document.getElementById('rawPdfTextDrawer').textContent = ocrText.trim() || '[No OCR text found in image.]';
+              document.getElementById('toggleRawTextBtn').classList.remove('hidden');
+              const parsedRows = parseStatementTextLocally(ocrText, defaultChan);
+              beamImg.classList.add('hidden');
+              if (parsedRows.length > 0) {
+                scannedItems = parsedRows;
+                renderScannedItems();
+                status.textContent = `Extracted ${scannedItems.length} transaction(s) via offline OCR! Review & verify amounts below.`;
+                return;
+              }
+            } catch (ocrErr) {
+              console.error('Offline image OCR error:', ocrErr);
+              beamImg.classList.add('hidden');
+            }
+          }
+          scannedItems = [{ date: getTodayISO(), desc: 'Manual Image Entry (Add Gemini API key for photo AI)', category: 'Shopping & Apparel', type: 'expense', amount: 0, channel: defaultChan }];
+          renderScannedItems();
+          status.textContent = 'Image screenshots require a Gemini API key for accurate table/receipt reading, or you can enter rows manually below.';
         } else if (uploadedFileType === 'sample_pdf') {
           document.getElementById('scannedMerchant').value = 'M-PAiSA & BSP Combined';
           document.getElementById('scannedChannel').value = 'M-PAiSA';
@@ -2869,7 +2906,7 @@ ${JSON.stringify(payloadItems)}`;
           ];
           renderScannedItems();
           status.textContent = `Extracted ${scannedItems.length} transactions from sample statement!`;
-        } else {
+        } else if (uploadedFileType === 'sample_receipt') {
           document.getElementById('scannedMerchant').value = 'NewWorld IGA Nadi';
           document.getElementById('scannedChannel').value = 'M-PAiSA';
           const receiptToday = getTodayISO();
