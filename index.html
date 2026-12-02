@@ -368,8 +368,11 @@
                 <option value="Cash">Cash</option>
               </select>
             </div>
-            <div class="flex items-center gap-2">
-<button onclick="exportCSV()" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" id="aiCategorizeLedgerBtn" onclick="categorizeLedgerNarrationsWithGemini(true)" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition flex items-center gap-1.5" title="Use Gemini AI (via x-goog-api-key) to categorize unmatched transaction narrations">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-600"></i> AI Categorize Narrations
+              </button>
+              <button onclick="exportCSV()" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5">
                 <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i> Export CSV
               </button>
             </div>
@@ -554,14 +557,15 @@
         <!-- Left Column: Upload & Preview -->
         <div class="lg:col-span-5 space-y-4">
           <div id="dropZone" onclick="document.getElementById('receiptFileInput').click()" class="border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-xl p-5 text-center cursor-pointer transition bg-slate-50/70 relative overflow-hidden">
-            <input type="file" id="receiptFileInput" accept="image/*,application/pdf,.pdf" class="hidden" onchange="handleFileUpload(event)">
+            <input type="file" id="receiptFileInput" accept="image/*,application/pdf,.pdf" multiple class="hidden" onchange="handleFileUpload(event)">
+            <input type="file" id="cameraCaptureInput" accept="image/*" capture="environment" class="hidden" onchange="handleFileUpload(event)">
             
-            <div id="uploadPlaceholder" class="space-y-2 py-4">
+            <div id="uploadPlaceholder" class="space-y-2 py-3">
               <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
                 <i data-lucide="file-up" class="w-6 h-6"></i>
               </div>
-              <p class="text-xs font-semibold text-slate-700">Click to upload Receipt Image or PDF Statement</p>
-              <p class="text-[11px] text-slate-400">Supports PDF (M-PAiSA Statement, BSP Statement) & JPG/PNG/WEBP</p>
+              <p class="text-xs font-semibold text-slate-700">Click to upload Receipt Images or PDF Statements</p>
+              <p class="text-[11px] text-slate-400">Multi-file batch supported • M-PAiSA / BSP PDFs &amp; JPG/PNG/WEBP</p>
             </div>
 
             <!-- Image Preview -->
@@ -570,15 +574,25 @@
               <div id="scannerBeam" class="hidden scanner-beam"></div>
             </div>
 
-            <!-- PDF Preview Badge -->
-            <div id="pdfPreviewWrapper" class="hidden relative py-4 space-y-2">
+            <!-- PDF / Batch Preview Badge -->
+            <div id="pdfPreviewWrapper" class="hidden relative py-3 space-y-1.5">
               <div class="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-sm">
-                <i data-lucide="file-text" class="w-7 h-7"></i>
+                <i data-lucide="files" class="w-7 h-7"></i>
               </div>
               <div id="pdfFileName" class="text-xs font-bold text-slate-800 truncate px-4">statement.pdf</div>
-              <div id="pdfPageCount" class="text-[11px] text-emerald-600 font-medium">PDF Document Ready</div>
+              <div id="pdfPageCount" class="text-[11px] text-emerald-600 font-medium">Document Ready</div>
+              <div id="batchFileList" class="hidden text-[10px] text-slate-500 max-h-16 overflow-y-auto px-3 space-y-0.5 text-left"></div>
               <div id="pdfScannerBeam" class="hidden scanner-beam"></div>
             </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="document.getElementById('cameraCaptureInput').click()" class="py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold rounded-lg transition flex items-center justify-center gap-1.5">
+              <i data-lucide="camera" class="w-3.5 h-3.5 text-emerald-600"></i> Take Receipt Photo
+            </button>
+            <button type="button" onclick="document.getElementById('receiptFileInput').click()" class="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg transition flex items-center justify-center gap-1.5">
+              <i data-lucide="folder-plus" class="w-3.5 h-3.5 text-slate-600"></i> Choose Files (Batch)
+            </button>
           </div>
 
           <!-- Optional Gemini API Key Input for Live AI Parsing -->
@@ -605,6 +619,9 @@
           <div class="space-y-2">
             <button id="extractBtn" onclick="processUploadedFile()" disabled class="w-full py-2.5 px-3 bg-emerald-600 disabled:bg-slate-300 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5 shadow-sm">
               <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Extract Transactions Now
+            </button>
+            <button type="button" id="aiCategorizeScannedBtn" onclick="categorizeScannedItemsWithGemini()" class="w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5">
+              <i data-lucide="wand-2" class="w-3.5 h-3.5 text-amber-600"></i> AI Categorize Extracted Narrations
             </button>
             <div class="grid grid-cols-2 gap-2">
               <button onclick="loadSampleReceipt()" class="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg transition flex items-center justify-center gap-1">
@@ -1074,7 +1091,8 @@ let payCycleMode = localStorage.getItem('vl_paycycle') || 'monthly';
     let editingTxId = null;
     let draftSplitLines = [];
     let scannedItems = [];
-    let uploadedFileType = null; // 'image' | 'pdf' | 'sample_receipt' | 'sample_pdf'
+    let uploadedFilesQueue = []; // [{ name, kind: 'pdf'|'image', base64?, pdfText?, pageCount?, channelHint?, merchantHint? }]
+    let uploadedFileType = null; // 'batch' | 'sample_receipt' | 'sample_pdf'
     let uploadedImageBase64 = null;
     let extractedPdfText = '';
     let categoryChartInstance = null;
@@ -2060,6 +2078,99 @@ renderNetWorthTab();
       }
     }
 
+    const GEMINI_FALLBACK_MODELS = [
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite'
+    ];
+
+    function sleepMs(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    let _fallbackIdCounter = 0;
+    function generateUniqueId(prefix = 'tx') {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return `${prefix}_${crypto.randomUUID()}`;
+      }
+      _fallbackIdCounter = (_fallbackIdCounter + 1) % 1000000;
+      const randPart = Math.random().toString(36).slice(2, 10);
+      return `${prefix}_${Date.now()}_${_fallbackIdCounter}_${randPart}`;
+    }
+
+    async function callGeminiWithFallback({
+      apiKey,
+      body,
+      timeoutMs = 25000,
+      models = GEMINI_FALLBACK_MODELS,
+      retriesPerModel = 2,
+      onStatus = null
+    }) {
+      let lastError = null;
+
+      for (let mIdx = 0; mIdx < models.length; mIdx++) {
+        const model = models[mIdx];
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+
+        for (let attempt = 0; attempt <= retriesPerModel; attempt++) {
+          try {
+            if (onStatus && (mIdx > 0 || attempt > 0)) {
+              onStatus(
+                attempt > 0
+                  ? `High demand on ${model} — retrying (${attempt}/${retriesPerModel})...`
+                  : `Switching to fallback model ${model}...`
+              );
+            }
+
+            const response = await fetchWithTimeout(
+              url,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': apiKey
+                },
+                body: JSON.stringify(body)
+              },
+              timeoutMs
+            );
+
+            if (response.ok) {
+              const data = await response.json();
+              return { data, modelUsed: model };
+            }
+
+            const errPayload = await response.json().catch(() => ({}));
+            const msg = errPayload?.error?.message || `HTTP ${response.status}`;
+
+            // Do not retry bad API keys, malformed requests, or permission errors on the same model
+            const isTransientOverload = [429, 500, 502, 503, 504].includes(response.status);
+            lastError = new Error(`${model}: ${msg}`);
+
+            if (!isTransientOverload) {
+              throw lastError;
+            }
+
+            // Exponential backoff + random jitter before retrying this model
+            if (attempt < retriesPerModel) {
+              const baseDelay = 800 * Math.pow(2, attempt);
+              const jitter = Math.floor(Math.random() * 400);
+              await sleepMs(baseDelay + jitter);
+            }
+          } catch (err) {
+            lastError = err;
+            if (attempt < retriesPerModel && /timed out|Failed to fetch|NetworkError/i.test(err.message)) {
+              await sleepMs(700 * (attempt + 1));
+              continue;
+            }
+            break;
+          }
+        }
+      }
+
+      throw lastError || new Error('All Gemini models are temporarily unavailable');
+    }
+
     async function runFinancialAudit() {
       const btn = document.getElementById('runAuditBtn');
       const btnLabel = document.getElementById('runAuditBtnLabel');
@@ -2080,7 +2191,7 @@ renderNetWorthTab();
       if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
       if (statusText) {
         statusText.textContent = apiKey
-          ? 'Sending aggregated FJD ledger totals to Gemini 2.5 Flash...'
+          ? 'Sending aggregated FJD ledger totals to Gemini 3.8 Flash...'
           : 'Running local data-driven audit (add a Gemini API key above for AI coaching)...';
       }
       if (statusMeta) statusMeta.textContent = `Started at ${timeStr}`;
@@ -2101,28 +2212,22 @@ renderNetWorthTab();
 ` : ''}AGGREGATED LEDGER SUMMARY (FJD):
 ${JSON.stringify(digest, null, 2)}`;
 
-          const response = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': apiKey
+          const { data, modelUsed } = await callGeminiWithFallback({
+            apiKey,
+            timeoutMs: 25000,
+            onStatus: (msg) => {
+              if (statusText) statusText.textContent = msg;
             },
-            body: JSON.stringify({
+            body: {
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: [{ role: 'user', parts: [{ text: userMessage }] }],
               generationConfig: {
                 responseMimeType: 'application/json',
                 temperature: 0.4
               }
-            })
-          }, 25000);
+            }
+          });
 
-          if (!response.ok) {
-            const errPayload = await response.json().catch(() => ({}));
-            throw new Error(errPayload?.error?.message || `HTTP ${response.status}`);
-          }
-
-          const data = await response.json();
           const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
           const parsed = JSON.parse(rawJson);
 
@@ -2133,7 +2238,7 @@ ${JSON.stringify(digest, null, 2)}`;
           renderAdvisorCards(parsed.insights);
           const endStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
           if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
-          if (statusText) statusText.textContent = `Gemini 2.5 Flash generated ${parsed.insights.length} tailored insights for ${digest.period}.`;
+          if (statusText) statusText.textContent = `${modelUsed} generated ${parsed.insights.length} tailored insights for ${digest.period}.`;
           if (statusMeta) statusMeta.textContent = `Live AI • ${endStr}`;
           if (btn) btn.disabled = false;
           if (btnLabel) btnLabel.textContent = 'Run Live Audit';
@@ -2329,7 +2434,7 @@ ${JSON.stringify(digest, null, 2)}`;
       e.preventDefault();
       const prevTransactions = [...transactions];
       transactions.unshift({
-        id: Date.now(),
+        id: generateUniqueId('tx'),
         date: document.getElementById('txDate').value,
         desc: document.getElementById('txDesc').value,
         category: document.getElementById('txCategory').value,
@@ -2365,7 +2470,7 @@ ${JSON.stringify(digest, null, 2)}`;
       if (!badge) return;
       const key = getStoredGeminiKey();
       if (key) {
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini 2.5 Flash Connected';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini 3.8 Flash Connected';
         badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold';
       } else {
         badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Local Diagnostics (No API Key)';
@@ -2399,102 +2504,225 @@ ${JSON.stringify(digest, null, 2)}`;
       document.getElementById('pdfPreviewWrapper').classList.add('hidden');
     }
 
-    async function handleFileUpload(event) {
-      const file = event.target.files[0];
-      if (!file) return;
+    function detectStatementChannelHint(fileName, textSample = '') {
+      const combined = `${fileName || ''} ${textSample || ''}`.toUpperCase();
+      if (combined.includes('M-PAISA') || combined.includes('MPAISA') || combined.includes('VODAFONE FIJI') || combined.includes('DIGITAL FINANCIAL SERVICES')) {
+        return { channel: 'M-PAiSA', merchant: 'M-PAiSA Statement' };
+      }
+      if (combined.includes('BANK OF SOUTH PACIFIC') || combined.includes('BSP')) {
+        return { channel: 'BSP Card', merchant: 'BSP Statement' };
+      }
+      if (combined.includes('ANZ')) {
+        return { channel: 'ANZ', merchant: 'ANZ Statement' };
+      }
+      if (combined.includes('WESTPAC')) {
+        return { channel: 'Westpac', merchant: 'Westpac Statement' };
+      }
+      return { channel: '', merchant: (fileName || '').replace(/\.(pdf|png|jpe?g|webp|gif|heic)$/i, '') };
+    }
 
-      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    function readFileAsDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => resolve(e.target.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function extractSinglePdfFile(file, fileIndex, totalFiles) {
+      const statusEl = document.getElementById('scanStatusText');
+      const pageCountEl = document.getElementById('pdfPageCount');
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      let fullText = '';
+
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const textContent = await page.getTextContent();
+        const rowBuckets = [];
+        textContent.items.forEach(item => {
+          if (!item.str || !item.str.trim()) return;
+          const y = item.transform[5];
+          const x = item.transform[4];
+          let bucket = rowBuckets.find(b => Math.abs(b.y - y) <= 4.5);
+          if (!bucket) {
+            bucket = { y, items: [] };
+            rowBuckets.push(bucket);
+          }
+          bucket.items.push({ x, str: item.str.trim() });
+        });
+        rowBuckets.sort((a, b) => b.y - a.y);
+        rowBuckets.forEach(b => {
+          const rowText = b.items.sort((a, b) => a.x - b.x).map(i => i.str).join(' ');
+          fullText += rowText + '\n';
+        });
+      }
+
+      // Multi-page scanned/image-only PDF OCR fallback across ALL pages (never page-1-only)
+      if (!fullText.trim() && window.Tesseract) {
+        let ocrPagesText = [];
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          const prefix = totalFiles > 1 ? `[File ${fileIndex + 1}/${totalFiles}] ` : '';
+          pageCountEl.textContent = `${prefix}Scanned PDF — OCR page ${pageNum} of ${pdf.numPages}...`;
+          statusEl.textContent = `${prefix}Running offline Tesseract OCR on page ${pageNum} of ${pdf.numPages}...`;
+          const page = await pdf.getPage(pageNum);
+          const viewport = page.getViewport({ scale: 1.6 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          const ctx = canvas.getContext('2d');
+          await page.render({ canvasContext: ctx, viewport }).promise;
+          const ocrRes = await Tesseract.recognize(canvas.toDataURL('image/png'), 'eng');
+          const pageText = (ocrRes?.data?.text || '').trim();
+          if (pageText) {
+            ocrPagesText.push(`--- Page ${pageNum} ---\n${pageText}`);
+          }
+          // Release canvas memory promptly between pages
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+        fullText = ocrPagesText.join('\n\n');
+      }
+
+      const hint = detectStatementChannelHint(file.name, fullText);
+      return {
+        name: file.name,
+        kind: 'pdf',
+        pdfText: fullText,
+        pageCount: pdf.numPages,
+        channelHint: hint.channel,
+        merchantHint: hint.merchant
+      };
+    }
+
+    async function handleFileUpload(event) {
+      const files = Array.from(event.target.files || []);
+      if (files.length === 0) return;
+
       scannedItems = [];
+      uploadedFilesQueue = [];
+      uploadedImageBase64 = null;
+      extractedPdfText = '';
       renderScannedItems();
       resetPreviewWrappers();
 
-      if (isPdf) {
-        uploadedFileType = 'pdf';
-        uploadedImageBase64 = null;
-        document.getElementById('pdfPreviewWrapper').classList.remove('hidden');
-        document.getElementById('pdfFileName').textContent = file.name;
-        document.getElementById('pdfPageCount').textContent = 'Reading PDF pages...';
-        document.getElementById('scanStatusText').textContent = 'Extracting text from PDF statement...';
+      const statusEl = document.getElementById('scanStatusText');
+      const pageCountEl = document.getElementById('pdfPageCount');
+      const fileNameEl = document.getElementById('pdfFileName');
+      const batchListEl = document.getElementById('batchFileList');
 
-        // Auto-detect M-PAiSA or BSP from filename
-        const lowerName = file.name.toLowerCase();
-        if (lowerName.includes('mpaisa') || lowerName.includes('m-paisa') || lowerName.includes('vodafone')) {
-          document.getElementById('scannedChannel').value = 'M-PAiSA';
-          document.getElementById('scannedMerchant').value = 'M-PAiSA Statement';
-        } else if (lowerName.includes('bsp')) {
-          document.getElementById('scannedChannel').value = 'BSP Card';
-          document.getElementById('scannedMerchant').value = 'BSP Statement';
-        } else {
-          document.getElementById('scannedMerchant').value = file.name.replace(/\.pdf$/i, '');
-        }
+      uploadedFileType = 'batch';
+      document.getElementById('extractBtn').disabled = true;
 
+      if (files.length === 1 && !(files[0].type === 'application/pdf' || files[0].name.toLowerCase().endsWith('.pdf'))) {
+        // Single image preview
+        const singleImg = files[0];
+        statusEl.textContent = 'Loading receipt photo...';
         try {
-          const arrayBuffer = await file.arrayBuffer();
-          const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-          let fullText = '';
-          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-            const page = await pdf.getPage(pageNum);
-            const textContent = await page.getTextContent();
-            const rowBuckets = [];
-            textContent.items.forEach(item => {
-              if (!item.str || !item.str.trim()) return;
-              const y = item.transform[5];
-              const x = item.transform[4];
-              let bucket = rowBuckets.find(b => Math.abs(b.y - y) <= 4.5);
-              if (!bucket) {
-                bucket = { y, items: [] };
-                rowBuckets.push(bucket);
-              }
-              bucket.items.push({ x, str: item.str.trim() });
-            });
-            rowBuckets.sort((a, b) => b.y - a.y);
-            rowBuckets.forEach(b => {
-              const rowText = b.items.sort((a, b) => a.x - b.x).map(i => i.str).join(' ');
-              fullText += rowText + '\n';
-            });
-          }
-          extractedPdfText = fullText;
-          if (!fullText.trim() && window.Tesseract) {
-            document.getElementById('pdfPageCount').textContent = 'Scanned PDF detected — running offline OCR...';
-            document.getElementById('scanStatusText').textContent = 'Running Tesseract OCR on PDF page 1...';
-            const page = await pdf.getPage(1);
-            const viewport = page.getViewport({ scale: 1.5 });
-            const canvas = document.createElement('canvas');
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
-            const ctx = canvas.getContext('2d');
-            await page.render({ canvasContext: ctx, viewport }).promise;
-            const ocrRes = await Tesseract.recognize(canvas.toDataURL('image/png'), 'eng');
-            fullText = ocrRes.data.text || '';
-            extractedPdfText = fullText;
-          }
-          document.getElementById('rawPdfTextDrawer').textContent = fullText.trim() || '[No selectable text or OCR text found.]';
-          document.getElementById('toggleRawTextBtn').classList.remove('hidden');
-          document.getElementById('pdfPageCount').textContent = `${pdf.numPages} page(s) loaded • Ready to extract`;
-          document.getElementById('extractBtn').disabled = false;
-          document.getElementById('scanStatusText').textContent = 'PDF loaded. Click "Extract Transactions Now".';
-          lucide.createIcons();
-        } catch (err) {
-          console.error(err);
-          document.getElementById('pdfPageCount').textContent = 'Error reading PDF (check if password-protected)';
-          showToast('Could not read PDF. If password-protected, unlock it first.');
-        }
-      } else {
-        uploadedFileType = 'image';
-        extractedPdfText = '';
-        const reader = new FileReader();
-        reader.onload = function(e) {
-          uploadedImageBase64 = e.target.result;
-          document.getElementById('receiptPreviewImg').src = uploadedImageBase64;
+          const dataUrl = await readFileAsDataURL(singleImg);
+          uploadedImageBase64 = dataUrl;
+          uploadedFilesQueue = [{
+            name: singleImg.name,
+            kind: 'image',
+            base64: dataUrl,
+            channelHint: '',
+            merchantHint: ''
+          }];
+          document.getElementById('receiptPreviewImg').src = dataUrl;
           document.getElementById('receiptPreviewWrapper').classList.remove('hidden');
           document.getElementById('extractBtn').disabled = false;
-          document.getElementById('scanStatusText').textContent = 'Image loaded. Click "Extract Transactions Now".';
-        };
-        reader.readAsDataURL(file);
+          statusEl.textContent = 'Photo loaded. Click "Extract Transactions Now".';
+        } catch (err) {
+          console.error(err);
+          showToast('Could not read image file.');
+        }
+        event.target.value = '';
+        return;
       }
+
+      // Single PDF or Multi-File Batch (any mix of PDFs and receipt images)
+      document.getElementById('pdfPreviewWrapper').classList.remove('hidden');
+      fileNameEl.textContent = files.length === 1 ? files[0].name : `${files.length} files queued for extraction`;
+      pageCountEl.textContent = `Preparing ${files.length} file(s)...`;
+      statusEl.textContent = `Reading ${files.length} file(s)...`;
+
+      let combinedRawLog = [];
+      let totalPdfPages = 0;
+
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const isPdf = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+        if (isPdf) {
+          pageCountEl.textContent = `Reading PDF ${i + 1} of ${files.length}: ${f.name}...`;
+          try {
+            const pdfEntry = await extractSinglePdfFile(f, i, files.length);
+            uploadedFilesQueue.push(pdfEntry);
+            totalPdfPages += pdfEntry.pageCount || 1;
+            combinedRawLog.push(`=== ${f.name} (${pdfEntry.pageCount} pages) ===\n${(pdfEntry.pdfText || '').trim() || '[No selectable or OCR text found]'}`);
+          } catch (err) {
+            console.error('Error reading PDF:', f.name, err);
+            combinedRawLog.push(`=== ${f.name} ===\n[Error reading PDF: may be password-protected]`);
+            showToast(`Could not read ${f.name} (check if password-protected).`);
+          }
+        } else {
+          pageCountEl.textContent = `Loading image ${i + 1} of ${files.length}: ${f.name}...`;
+          try {
+            const dataUrl = await readFileAsDataURL(f);
+            if (!uploadedImageBase64) uploadedImageBase64 = dataUrl;
+            uploadedFilesQueue.push({
+              name: f.name,
+              kind: 'image',
+              base64: dataUrl,
+              channelHint: '',
+              merchantHint: ''
+            });
+          } catch (err) {
+            console.error('Error reading image:', f.name, err);
+          }
+        }
+      }
+
+      // Apply first detected channel/merchant hint if present
+      const firstHinted = uploadedFilesQueue.find(item => item.channelHint || item.merchantHint);
+      if (firstHinted) {
+        if (firstHinted.channelHint) document.getElementById('scannedChannel').value = firstHinted.channelHint;
+        if (firstHinted.merchantHint && uploadedFilesQueue.length === 1) {
+          document.getElementById('scannedMerchant').value = firstHinted.merchantHint;
+        }
+      }
+
+      extractedPdfText = combinedRawLog.join('\n\n');
+      if (combinedRawLog.length > 0) {
+        document.getElementById('rawPdfTextDrawer').textContent = extractedPdfText;
+        document.getElementById('toggleRawTextBtn').classList.remove('hidden');
+      }
+
+      if (files.length > 1 && batchListEl) {
+        batchListEl.innerHTML = uploadedFilesQueue.map((q, idx) =>
+          `<div>${idx + 1}. <strong>${escapeHtmlText(q.name)}</strong> (${q.kind === 'pdf' ? `${q.pageCount}p PDF` : 'Image'})</div>`
+        ).join('');
+        batchListEl.classList.remove('hidden');
+      } else if (batchListEl) {
+        batchListEl.classList.add('hidden');
+      }
+
+      const pdfCount = uploadedFilesQueue.filter(q => q.kind === 'pdf').length;
+      const imgCount = uploadedFilesQueue.filter(q => q.kind === 'image').length;
+      const summaryParts = [];
+      if (pdfCount > 0) summaryParts.push(`${pdfCount} PDF (${totalPdfPages}p)`);
+      if (imgCount > 0) summaryParts.push(`${imgCount} photo(s)`);
+
+      pageCountEl.textContent = `${summaryParts.join(' + ')} loaded • Ready to extract`;
+      document.getElementById('extractBtn').disabled = uploadedFilesQueue.length === 0;
+      statusEl.textContent = uploadedFilesQueue.length > 0
+        ? `Loaded ${summaryParts.join(' and ')}. Click "Extract Transactions Now".`
+        : 'No readable files were loaded.';
+      lucide.createIcons();
+      event.target.value = '';
     }
 
-    function getSortedRulesBySpecificity(rules = categoryRules) {
+        function getSortedRulesBySpecificity(rules = categoryRules) {
       return [...rules].sort((a, b) => {
         const lenA = String(a?.keyword || '').trim().length;
         const lenB = String(b?.keyword || '').trim().length;
@@ -2557,26 +2785,18 @@ Return ONLY valid JSON with schema: {"suggestions": [{"idx": 0, "category": "Exa
 Transactions:
 ${JSON.stringify(payloadItems)}`;
 
-      const response = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify({
+      const { data } = await callGeminiWithFallback({
+        apiKey,
+        timeoutMs: 20000,
+        models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'],
+        body: {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             responseMimeType: 'application/json',
             temperature: 0.1
           }
-        })
-      }, 20000);
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
+        }
+      });
       const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
       if (!Array.isArray(parsed.suggestions)) return null;
 
@@ -2588,6 +2808,133 @@ ${JSON.stringify(payloadItems)}`;
         }
       });
       return map;
+    }
+
+    async function categorizeLedgerNarrationsWithGemini(onlyUncategorized = true) {
+      const apiKey = getStoredGeminiKey();
+      if (!apiKey) {
+        showToast('Enter your Gemini API key in the Receipt Scanner or VitiAI Advisor first');
+        return;
+      }
+
+      const targetTxs = transactions.filter(tx => {
+        if (!tx.desc || !tx.desc.trim()) return false;
+        if (!onlyUncategorized) return true;
+        const meta = classifyDescriptionWithMeta(tx.desc);
+        return meta.source === 'fallback' || tx.category === 'Shopping & Apparel' || tx.category === 'Uncategorized';
+      });
+
+      if (targetTxs.length === 0) {
+        showToast('No unmatched narrations found in your ledger');
+        return;
+      }
+
+      const batch = targetTxs.slice(0, 40);
+      const btn = document.getElementById('aiCategorizeLedgerBtn');
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = `Categorizing ${batch.length}...`;
+      }
+
+      try {
+        const aiMap = await suggestCategoriesWithGemini(
+          batch.map(tx => ({
+            desc: tx.desc,
+            type: tx.type,
+            amount: tx.amount,
+            channel: tx.channel
+          }))
+        );
+
+        if (!aiMap || aiMap.size === 0) {
+          showToast('Gemini returned no category updates');
+          return;
+        }
+
+        let updatedCount = 0;
+        aiMap.forEach((newCategory, idx) => {
+          const tx = batch[idx];
+          if (tx && CATEGORIES.includes(newCategory) && tx.category !== newCategory) {
+            tx.category = newCategory;
+            tx.updatedAt = new Date().toISOString();
+            updatedCount++;
+          }
+        });
+
+        if (updatedCount > 0) {
+          saveState();
+          renderAll();
+          showToast(`Gemini categorized ${updatedCount} ledger narration(s)`);
+        } else {
+          showToast('All checked narrations already matched Gemini categories');
+        }
+      } catch (err) {
+        console.error('Ledger narration categorizer error:', err);
+        showToast(`Gemini narration categorizer failed: ${err.message}`);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+          lucide.createIcons();
+        }
+      }
+    }
+
+    async function categorizeScannedItemsWithGemini() {
+      const apiKey = getStoredGeminiKey();
+      if (!apiKey) {
+        showToast('Enter your Gemini API key above first');
+        return;
+      }
+      if (!Array.isArray(scannedItems) || scannedItems.length === 0) {
+        showToast('Extract or add items first before running AI categorization');
+        return;
+      }
+
+      const btn = document.getElementById('aiCategorizeScannedBtn');
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Categorizing...';
+      }
+
+      try {
+        const aiMap = await suggestCategoriesWithGemini(
+          scannedItems.map(it => ({
+            desc: it.desc,
+            type: it.type,
+            amount: it.amount,
+            channel: it.channel
+          }))
+        );
+
+        if (!aiMap || aiMap.size === 0) {
+          showToast('Gemini returned no category changes');
+          return;
+        }
+
+        let updated = 0;
+        aiMap.forEach((cat, idx) => {
+          if (scannedItems[idx] && CATEGORIES.includes(cat)) {
+            scannedItems[idx].category = cat;
+            scannedItems[idx].categorySource = 'gemini';
+            updated++;
+          }
+        });
+
+        renderScannedItems();
+        showToast(`Gemini categorized ${updated} extracted item(s)`);
+      } catch (err) {
+        console.error('Scanned items narration categorizer error:', err);
+        showToast(`Gemini categorization failed: ${err.message}`);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+          lucide.createIcons();
+        }
+      }
     }
 
     function toggleRawPdfText() {
@@ -2628,6 +2975,175 @@ ${JSON.stringify(payloadItems)}`;
       }
 
       return getTodayISO();
+    }
+
+    function parseReceiptTextLocally(rawText, defaultChannel) {
+      const rawLines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+      if (rawLines.length === 0) return { merchant: '', channel: defaultChannel, items: [] };
+
+      const upperText = rawText.toUpperCase();
+      let detectedChannel = defaultChannel;
+      if (upperText.includes('M-PAISA') || upperText.includes('MPAISA') || upperText.includes('QR PAY')) {
+        detectedChannel = 'M-PAiSA';
+      } else if (upperText.includes('EFTPOS') || upperText.includes('VISA') || upperText.includes('MASTERCARD') || upperText.includes('BSP')) {
+        detectedChannel = 'BSP Card';
+      } else if (upperText.includes('MYCASH')) {
+        detectedChannel = 'MyCash';
+      } else if (upperText.includes('CASH TENDERED') || upperText.includes('CHANGE DUE') || /\bCASH\b/.test(upperText)) {
+        detectedChannel = 'Cash';
+      }
+
+      // 1. Extract single receipt header date (applied to every line item)
+      const dateRegex = /(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|\d{1,2}[\s\-](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s\-]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{2,4})/i;
+      let receiptDate = getTodayISO();
+      for (const line of rawLines) {
+        const dm = line.match(dateRegex);
+        if (dm) {
+          receiptDate = normalizeStatementDate(dm[1]);
+          break;
+        }
+      }
+
+      // 2. Extract merchant name from top non-numeric header lines
+      let detectedMerchant = '';
+      for (let i = 0; i < Math.min(5, rawLines.length); i++) {
+        const candidate = rawLines[i].replace(/[^a-zA-Z0-9\s&'\-\.]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (
+          candidate.length >= 3 &&
+          !/^\d+$/.test(candidate) &&
+          !dateRegex.test(candidate) &&
+          !/\b(tax invoice|receipt|abn|tin|tel|phone|ph:|date|time|cashier|pos|till|terminal|welcome)\b/i.test(candidate) &&
+          !/\d+\.\d{2}\s*$/.test(candidate)
+        ) {
+          detectedMerchant = candidate.slice(0, 48);
+          break;
+        }
+      }
+
+      // 3. Identify summary/footer lines so totals, VAT, cash tendered, and change are never imported as items
+      const isReceiptSummaryLine = (line) => {
+        return /^\s*(sub[\s\-]?total|net\s*total|gross\s*total|grand\s*total|total(?:\s+(?:fjd|aud|usd|due|payable|sales|amount|incl|vat))?|vat(?:\s*\d+%?)?|gst(?:\s*\d+%?)?|tax|discount|rounding|round\s*off|cash(?:\s*tendered)?|tendered|change(?:\s*due)?|balance\s*due|amount\s*paid|paid\s*via|card\s*payment|eftpos|visa|mastercard|m[\-\s]?paisa|auth\s*code|approval|ref\s*no|rrn|stan|aid|tc|items?\s*count|total\s*items|qty\s*total)\b/i.test(line);
+      };
+
+      const isReceiptMetadataLine = (line) => {
+        return /^\s*(tax\s*invoice|receipt\s*#|inv\s*#|order\s*#|tin\s*:|vat\s*reg|tel\s*:|ph\s*:|fax\s*:|date\s*:|time\s*:|cashier|operator|server|register|terminal|store\s*#|thank\s*you|please\s*come\s*again|goods\s*sold)/i.test(line);
+      };
+
+      // Matches price-at-end-of-line (with optional currency symbol, OCR comma-decimal tolerance, and trailing tax/code flags like T, *, V, E, A, FJD)
+      const trailingPriceRegex = /^(.*?)\s+(?:FJD\s*|\$\s*)?(-?\d{1,3}(?:,\d{3})*[\.,]\d{2})\s*(?:FJD|[A-Z*#]{1,3})?\s*$/i;
+      // Standalone price line (when Tesseract splits item description onto line N and price onto line N+1)
+      const standalonePriceRegex = /^(?:FJD\s*|\$\s*)?(-?\d{1,3}(?:,\d{3})*[\.,]\d{2})\s*(?:FJD|[A-Z*#]{1,3})?\s*$/i;
+
+      const items = [];
+      let pendingDescParts = [];
+
+      for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+
+        if (isReceiptSummaryLine(line)) {
+          pendingDescParts = [];
+          // Stop parsing once we hit the main total/payment footer block
+          if (/^\s*(grand\s*total|total(?:\s+(?:fjd|due|payable|incl|vat))?|cash\s*tendered|change\s*due|amount\s*paid)\b/i.test(line)) {
+            break;
+          }
+          continue;
+        }
+
+        if (isReceiptMetadataLine(line) || dateRegex.test(line)) {
+          pendingDescParts = [];
+          continue;
+        }
+
+        // Skip unit-price breakdown helper lines like "2 x $3.90" or "0.850 kg @ $12.50/kg" when followed by line total
+        if (/^\s*\d+(?:\.\d+)?\s*(?:kg|g|l|ml|pcs?|x|@)\s*(?:@|x)?\s*(?:FJD|\$)?\d+[\.,]\d{2}/i.test(line) && !trailingPriceRegex.test(line)) {
+          continue;
+        }
+
+        // Case A: Line is ONLY a price -> attach to buffered description line(s) above it
+        const standaloneMatch = line.match(standalonePriceRegex);
+        if (standaloneMatch) {
+          const val = parseFloat(standaloneMatch[1].replace(/,/g, '.').replace(/\.(?=.*\.)/g, ''));
+          const combinedDesc = pendingDescParts.join(' ').trim();
+          pendingDescParts = [];
+          if (combinedDesc && !isReceiptSummaryLine(combinedDesc) && val > 0) {
+            const cleanDesc = cleanReceiptItemDesc(combinedDesc);
+            if (cleanDesc) {
+              const classified = classifyDescriptionWithMeta(cleanDesc);
+              items.push({
+                date: receiptDate,
+                desc: cleanDesc,
+                category: classified.category,
+                type: 'expense',
+                amount: val,
+                channel: detectedChannel,
+                categorySource: classified.source
+              });
+            }
+          }
+          continue;
+        }
+
+        // Case B: Line ends with a price -> emit an item row immediately
+        const endMatch = line.match(trailingPriceRegex);
+        if (endMatch) {
+          let rawDescPart = endMatch[1].trim();
+          // Normalize OCR decimal comma (e.g. "18,95" -> "18.95") while preserving thousands commas
+          let rawNumStr = endMatch[2];
+          if (/^\d{1,3},\d{2}$/.test(rawNumStr)) {
+            rawNumStr = rawNumStr.replace(',', '.');
+          } else {
+            rawNumStr = rawNumStr.replace(/,/g, '');
+          }
+          const val = parseFloat(rawNumStr);
+
+          // If rawDescPart is just a qty/unit multiplier (e.g. "2 x 3.90" or "@ 12.50"), prepend buffered item name
+          if (pendingDescParts.length > 0 && (!rawDescPart || /^(?:\d+(?:\.\d+)?\s*(?:kg|g|x|@)|@|\*)/i.test(rawDescPart))) {
+            rawDescPart = `${pendingDescParts.join(' ')} ${rawDescPart}`.trim();
+          } else if (pendingDescParts.length > 0 && rawDescPart.length < 4) {
+            rawDescPart = `${pendingDescParts.join(' ')} ${rawDescPart}`.trim();
+          }
+          pendingDescParts = [];
+
+          if (rawDescPart && !isReceiptSummaryLine(rawDescPart) && !isReceiptMetadataLine(rawDescPart) && val > 0) {
+            const cleanDesc = cleanReceiptItemDesc(rawDescPart);
+            if (cleanDesc) {
+              const classified = classifyDescriptionWithMeta(cleanDesc);
+              items.push({
+                date: receiptDate,
+                desc: cleanDesc,
+                category: classified.category,
+                type: 'expense',
+                amount: val,
+                channel: detectedChannel,
+                categorySource: classified.source
+              });
+            }
+          }
+          continue;
+        }
+
+        // Case C: Non-price text line -> buffer in case the price wrapped onto the next line
+        // Keep only the most recent 1-2 lines so merchant headers don't bleed into items
+        if (line.length >= 2 && !/^[\-=*_\.]{3,}$/.test(line)) {
+          pendingDescParts.push(line);
+          if (pendingDescParts.length > 2) pendingDescParts.shift();
+        }
+      }
+
+      return { merchant: detectedMerchant, channel: detectedChannel, items };
+    }
+
+    function cleanReceiptItemDesc(raw) {
+      let s = String(raw || '')
+        // Strip leading line numbers ("1.", "01)", "#2") or long SKU/barcode prefixes ("9415007012345 ")
+        .replace(/^\s*(?:#?\d{1,2}[\.\)]\s+|\d{6,14}\s+)/, '')
+        // Strip trailing unit price annotations like "@ $3.90" or "2 x 3.90"
+        .replace(/\s+(?:\d+(?:\.\d+)?\s*(?:kg|g|l|ml|pcs?)?\s*[@x]\s*(?:FJD|\$)?\d+[\.,]\d{2}(?:\/(?:kg|ea|unit))?)$/i, '')
+        .replace(/[|•]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (s.length < 2) return '';
+      return s.slice(0, 70);
     }
 
     function parseStatementTextLocally(rawText, defaultChannel) {
@@ -2739,161 +3255,243 @@ ${JSON.stringify(payloadItems)}`;
       return results;
     }
 
+    function splitStatementTextIntoChunks(fullText, maxChunkChars = 24000) {
+      const clean = String(fullText || '').trim();
+      if (!clean) return [];
+      if (clean.length <= maxChunkChars) return [clean];
+
+      const lines = clean.split('\n');
+      const chunks = [];
+      let currentLines = [];
+      let currentLen = 0;
+
+      for (const line of lines) {
+        if (currentLen + line.length + 1 > maxChunkChars && currentLines.length > 0) {
+          chunks.push(currentLines.join('\n'));
+          currentLines = [line];
+          currentLen = line.length + 1;
+        } else {
+          currentLines.push(line);
+          currentLen += line.length + 1;
+        }
+      }
+      if (currentLines.length > 0) {
+        chunks.push(currentLines.join('\n'));
+      }
+      return chunks;
+    }
+
+    async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback) {
+      const allowedCatsStr = CATEGORIES.join(', ');
+      const specificRules = getSortedRulesBySpecificity();
+      const rulesHint = specificRules.length > 0
+        ? `Apply these user keyword rules first when matched (most specific/longest keyword wins): ${specificRules.map(r => `"${r.keyword}" -> ${r.category}`).join('; ')}. For anything else, infer the best category from the allowed list.`
+        : '';
+
+      if (mode === 'pdf') {
+        const chunks = splitStatementTextIntoChunks(payloadPart, 14000);
+        let mergedSource = '';
+        let mergedChannel = '';
+        let allItems = [];
+
+        for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+          if (chunks.length > 1 && statusCallback) {
+            statusCallback(`Gemini AI parsing statement chunk ${cIdx + 1} of ${chunks.length} (${payloadPart.length.toLocaleString()} chars total)...`);
+          }
+          const prompt = `Extract ALL financial transactions from this Fiji M-PAiSA, BSP, ANZ, or Westpac bank statement text${chunks.length > 1 ? ` (part ${cIdx + 1} of ${chunks.length})` : ''}. Do not skip any rows. ${rulesHint} Return ONLY valid JSON with this exact schema: {"source": "Bank or Wallet Name", "channel": "M-PAiSA or BSP Card or ANZ or Westpac or Cash", "items": [{"date": "YYYY-MM-DD", "desc": "Merchant or transaction description", "category": "One of: ${allowedCatsStr}", "type": "expense or income", "amount": 12.50}]}`;
+
+          const { data } = await callGeminiWithFallback({
+            apiKey,
+            timeoutMs: 45000,
+            onStatus: statusCallback
+              ? (msg) => statusCallback(chunks.length > 1 ? `[Chunk ${cIdx + 1}/${chunks.length}] ${msg}` : msg)
+              : null,
+            body: {
+              contents: [{ parts: [{ text: prompt }, { text: 'STATEMENT TEXT:\n' + chunks[cIdx] }] }],
+              generationConfig: { responseMimeType: 'application/json' }
+            }
+          });
+
+          const parsed = JSON.parse(data.candidates[0].content.parts[0].text);
+          if (!mergedSource && parsed.source) mergedSource = parsed.source;
+          if (!mergedChannel && parsed.channel) mergedChannel = parsed.channel;
+          if (Array.isArray(parsed.items)) {
+            allItems.push(...parsed.items);
+          }
+        }
+        return { source: mergedSource, channel: mergedChannel, items: allItems };
+      } else {
+        const prompt = `Extract all receipt line items or transactions from this receipt/statement image. ${rulesHint} Return ONLY valid JSON with this exact schema: {"source": "Store or Bank Name", "channel": "M-PAiSA or BSP Card or Cash", "items": [{"date": "YYYY-MM-DD", "desc": "Merchant or transaction description", "category": "One of: ${allowedCatsStr}", "type": "expense or income", "amount": 12.50}]}`;
+        const base64Data = payloadPart.split(',')[1];
+        const mimeType = payloadPart.split(';')[0].split(':')[1];
+
+        const { data } = await callGeminiWithFallback({
+          apiKey,
+          timeoutMs: 35000,
+          onStatus: statusCallback,
+          body: {
+            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: base64Data } }] }],
+            generationConfig: { responseMimeType: 'application/json' }
+          }
+        });
+
+        return JSON.parse(data.candidates[0].content.parts[0].text);
+      }
+    }
+
     async function processUploadedFile() {
       const status = document.getElementById('scanStatusText');
-      scannedItems = [];
-      renderScannedItems();
       scannedItems = [];
       renderScannedItems();
       const beamImg = document.getElementById('scannerBeam');
       const beamPdf = document.getElementById('pdfScannerBeam');
       beamImg.classList.remove('hidden');
       beamPdf.classList.remove('hidden');
-      status.textContent = 'Analyzing document & extracting transactions...';
+      status.textContent = 'Analyzing document(s) & extracting transactions...';
 
       const apiKey = getStoredGeminiKey();
 
-      if (apiKey && (uploadedFileType === 'image' || uploadedFileType === 'pdf')) {
-        try {
-          const allowedCatsStr = CATEGORIES.join(', ');
-          const specificRules = getSortedRulesBySpecificity();
-          const rulesHint = specificRules.length > 0
-            ? `Apply these user keyword rules first when matched (most specific/longest keyword wins): ${specificRules.map(r => `"${r.keyword}" -> ${r.category}`).join('; ')}. For anything else, infer the best category from the allowed list.`
-            : '';
-          const prompt = `Extract all financial transactions or receipt line items from this ${uploadedFileType === 'pdf' ? 'Fiji M-PAiSA or BSP bank statement text' : 'receipt image'}. ${rulesHint} Return ONLY valid JSON with this exact schema: {"source": "Store or Bank Name", "channel": "M-PAiSA or BSP Card or Cash", "items": [{"date": "YYYY-MM-DD", "desc": "Merchant or transaction description", "category": "One of: ${allowedCatsStr}", "type": "expense or income", "amount": 12.50}]}`;
+      if (uploadedFileType === 'batch' && uploadedFilesQueue.length > 0) {
+        const defaultChan = document.getElementById('scannedChannel').value;
+        const aggregatedRows = [];
+        const ocrLogParts = [];
+        let geminiUsedCount = 0;
+        let firstDetectedSource = '';
+        let firstDetectedChannel = '';
 
-          const parts = [{ text: prompt }];
-          if (uploadedFileType === 'image' && uploadedImageBase64) {
-            const base64Data = uploadedImageBase64.split(',')[1];
-            const mimeType = uploadedImageBase64.split(';')[0].split(':')[1];
-            parts.push({ inline_data: { mime_type: mimeType, data: base64Data } });
-          } else if (uploadedFileType === 'pdf' && extractedPdfText) {
-            parts.push({ text: 'STATEMENT TEXT:\n' + extractedPdfText.slice(0, 28000) });
+        for (let fIdx = 0; fIdx < uploadedFilesQueue.length; fIdx++) {
+          const entry = uploadedFilesQueue[fIdx];
+          const fileTag = uploadedFilesQueue.length > 1 ? `[${fIdx + 1}/${uploadedFilesQueue.length} ${entry.name}] ` : '';
+          let fileRows = [];
+
+          // 1. Try Gemini AI first when key is configured
+          if (apiKey) {
+            try {
+              status.textContent = `${fileTag}Extracting with Gemini 3.8 Flash...`;
+              const payload = entry.kind === 'pdf' ? entry.pdfText : entry.base64;
+              if (payload && payload.trim()) {
+                const parsed = await extractItemsWithGemini(apiKey, entry.kind, payload, msg => {
+                  status.textContent = `${fileTag}${msg}`;
+                });
+                if (!firstDetectedSource && parsed.source) firstDetectedSource = parsed.source;
+                if (!firstDetectedChannel && parsed.channel) firstDetectedChannel = parsed.channel;
+
+                fileRows = (parsed.items || []).map(it => {
+                  const descStr = it.desc || 'Item';
+                  const ruleHit = findMatchingCategoryRule(descStr);
+                  const geminiCat = CATEGORIES.find(c => c.toLowerCase() === String(it.category || '').trim().toLowerCase());
+                  const finalCat = ruleHit ? ruleHit.category : (geminiCat || autoCategorizeDescription(descStr));
+                  return {
+                    date: it.date || getTodayISO(),
+                    desc: parsed.source && uploadedFilesQueue.length > 1 ? `${parsed.source} — ${descStr}` : descStr,
+                    category: finalCat,
+                    type: it.type || 'expense',
+                    amount: Number(it.amount) || 0,
+                    channel: parsed.channel || entry.channelHint || defaultChan,
+                    categorySource: ruleHit ? 'rule' : (geminiCat ? 'gemini' : 'fallback')
+                  };
+                });
+                if (fileRows.length > 0) geminiUsedCount++;
+              }
+            } catch (aiErr) {
+              console.warn(`Gemini fallback for ${entry.name}:`, aiErr);
+              status.textContent = `${fileTag}Gemini unavailable — falling back to offline parser...`;
+            }
           }
 
-          const response = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': apiKey
-            },
-            body: JSON.stringify({
-              contents: [{ parts }],
-              generationConfig: { responseMimeType: 'application/json' }
-            })
-          }, 30000);
+          // 2. Offline parser path (if no API key or Gemini returned 0 rows / failed)
+          if (fileRows.length === 0) {
+            if (entry.kind === 'pdf') {
+              const chanForFile = entry.channelHint || defaultChan;
+              if (entry.pdfText && entry.pdfText.trim()) {
+                fileRows = parseStatementTextLocally(entry.pdfText, chanForFile);
+              }
+            } else if (entry.kind === 'image' && entry.base64 && window.Tesseract) {
+              status.textContent = `${fileTag}Running offline Tesseract receipt OCR...`;
+              try {
+                const ocrRes = await Tesseract.recognize(entry.base64, 'eng');
+                const ocrText = (ocrRes?.data?.text || '').trim();
+                ocrLogParts.push(`=== ${entry.name} (OCR) ===\n${ocrText || '[No OCR text found]'}`);
+                const receiptResult = parseReceiptTextLocally(ocrText, entry.channelHint || defaultChan);
+                fileRows = receiptResult.items;
+                if (fileRows.length === 0) {
+                  fileRows = parseStatementTextLocally(ocrText, entry.channelHint || defaultChan);
+                } else {
+                  if (!firstDetectedSource && receiptResult.merchant) firstDetectedSource = receiptResult.merchant;
+                  if (!firstDetectedChannel && receiptResult.channel) firstDetectedChannel = receiptResult.channel;
+                  if (receiptResult.merchant && uploadedFilesQueue.length > 1) {
+                    fileRows = fileRows.map(r => ({ ...r, desc: `${receiptResult.merchant} — ${r.desc}` }));
+                  }
+                }
+              } catch (ocrErr) {
+                console.error('Offline image OCR error:', entry.name, ocrErr);
+              }
+            }
+          }
 
-          const data = await response.json();
-          const parsed = JSON.parse(data.candidates[0].content.parts[0].text);
-          beamImg.classList.add('hidden');
-          beamPdf.classList.add('hidden');
-
-          if (parsed.source) document.getElementById('scannedMerchant').value = parsed.source;
-          if (parsed.channel) document.getElementById('scannedChannel').value = parsed.channel;
-          scannedItems = (parsed.items || []).map(it => {
-            const descStr = it.desc || 'Item';
-            const ruleHit = findMatchingCategoryRule(descStr);
-            const geminiCat = CATEGORIES.find(c => c.toLowerCase() === String(it.category || '').trim().toLowerCase());
-            const finalCat = ruleHit ? ruleHit.category : (geminiCat || autoCategorizeDescription(descStr));
-            return {
-              date: it.date || getTodayISO(),
-              desc: descStr,
-              category: finalCat,
-              type: it.type || 'expense',
-              amount: Number(it.amount) || 0,
-              channel: parsed.channel || document.getElementById('scannedChannel').value,
-              categorySource: ruleHit ? 'rule' : (geminiCat ? 'gemini' : 'fallback')
-            };
-          });
-
-          renderScannedItems();
-          status.textContent = `Extracted ${scannedItems.length} transactions via Gemini AI!`;
-          return;
-        } catch (err) {
-          console.error(err);
-          status.textContent = 'AI API fallback: running built-in local statement/receipt parser...';
+          aggregatedRows.push(...fileRows);
         }
+
+        if (ocrLogParts.length > 0) {
+          const existingDrawer = document.getElementById('rawPdfTextDrawer').textContent;
+          const combined = [existingDrawer && !existingDrawer.startsWith('[') ? existingDrawer : '', ...ocrLogParts].filter(Boolean).join('\n\n');
+          document.getElementById('rawPdfTextDrawer').textContent = combined;
+          document.getElementById('toggleRawTextBtn').classList.remove('hidden');
+        }
+
+        // If offline PDF parser left unclassified items and API key is set, batch-classify them
+        if (apiKey && aggregatedRows.length > 0) {
+          const unmatchedIndices = aggregatedRows
+            .map((row, idx) => (row.categorySource === 'fallback' ? idx : -1))
+            .filter(idx => idx !== -1);
+          if (unmatchedIndices.length > 0) {
+            status.textContent = `Asking Gemini to categorize ${unmatchedIndices.length} unmatched item(s)...`;
+            try {
+              const aiMap = await suggestCategoriesWithGemini(unmatchedIndices.map(idx => aggregatedRows[idx]));
+              if (aiMap && aiMap.size > 0) {
+                aiMap.forEach((cat, subsetIdx) => {
+                  const realIdx = unmatchedIndices[subsetIdx];
+                  if (aggregatedRows[realIdx]) {
+                    aggregatedRows[realIdx].category = cat;
+                    aggregatedRows[realIdx].categorySource = 'gemini';
+                  }
+                });
+              }
+            } catch (catErr) {
+              console.warn('Gemini batch category hint skipped:', catErr);
+            }
+          }
+        }
+
+        beamImg.classList.add('hidden');
+        beamPdf.classList.add('hidden');
+
+        if (firstDetectedSource && !document.getElementById('scannedMerchant').value.trim()) {
+          document.getElementById('scannedMerchant').value = firstDetectedSource;
+        }
+        if (firstDetectedChannel) {
+          document.getElementById('scannedChannel').value = firstDetectedChannel;
+        }
+
+        if (aggregatedRows.length > 0) {
+          scannedItems = aggregatedRows;
+          renderScannedItems();
+          const modeLabel = geminiUsedCount > 0 ? 'Gemini AI' : 'offline OCR / parser';
+          status.textContent = `Extracted ${scannedItems.length} item(s) across ${uploadedFilesQueue.length} file(s) via ${modeLabel}! Review & import below.`;
+          return;
+        }
+
+        scannedItems = [{ date: getTodayISO(), desc: 'Manual Entry (No rows matched automatically)', category: 'Shopping & Apparel', type: 'expense', amount: 0, channel: defaultChan }];
+        renderScannedItems();
+        status.textContent = 'No standard line items matched across the uploaded file(s). Edit rows manually below or add a Gemini API key.';
+        return;
       }
 
-      setTimeout(async () => {
-        if (!(apiKey && uploadedFileType === 'pdf' && extractedPdfText)) {
-          beamImg.classList.add('hidden');
-          beamPdf.classList.add('hidden');
-        }
-        if (uploadedFileType === 'pdf') {
-          const defaultChan = document.getElementById('scannedChannel').value;
-          if (!extractedPdfText || !extractedPdfText.trim()) {
-            scannedItems = [{ date: getTodayISO(), desc: 'Manual PDF Entry (No selectable text found)', category: 'Shopping & Apparel', type: 'expense', amount: 0, channel: defaultChan }];
-            renderScannedItems();
-            status.textContent = 'No text could be extracted from this PDF (it may be scanned or password-protected). Enter a Gemini API key or add rows manually.';
-            return;
-          }
-          const parsedRows = parseStatementTextLocally(extractedPdfText, defaultChan);
-          if (parsedRows.length > 0) {
-            scannedItems = parsedRows;
-            const unmatchedIndices = scannedItems
-              .map((row, idx) => (row.categorySource === 'fallback' ? idx : -1))
-              .filter(idx => idx !== -1);
-
-            if (apiKey && unmatchedIndices.length > 0) {
-              status.textContent = `Asking Gemini to categorize ${unmatchedIndices.length} unmatched item(s)...`;
-              try {
-                const unmatchedSubset = unmatchedIndices.map(idx => scannedItems[idx]);
-                const aiMap = await suggestCategoriesWithGemini(unmatchedSubset);
-                if (aiMap && aiMap.size > 0) {
-                  aiMap.forEach((cat, subsetIdx) => {
-                    const realIdx = unmatchedIndices[subsetIdx];
-                    if (scannedItems[realIdx]) {
-                      scannedItems[realIdx].category = cat;
-                      scannedItems[realIdx].categorySource = 'gemini';
-                    }
-                  });
-                }
-              } catch (aiErr) {
-                console.warn('Gemini category suggestion skipped:', aiErr);
-              }
-            }
-
-            beamImg.classList.add('hidden');
-            beamPdf.classList.add('hidden');
-            renderScannedItems();
-            const aiCount = scannedItems.filter(r => r.categorySource === 'gemini').length;
-            status.textContent = aiCount > 0
-              ? `Extracted ${scannedItems.length} transactions (${aiCount} categorized by Gemini AI).`
-              : `Extracted ${scannedItems.length} transactions from PDF statement! Review & import below.`;
-            return;
-          } else {
-            scannedItems = [{ date: getTodayISO(), desc: 'Manual PDF Entry (No standard rows matched)', category: 'Shopping & Apparel', type: 'expense', amount: 0, channel: defaultChan }];
-            renderScannedItems();
-            status.textContent = 'PDF read, but table format varied. Add a Gemini API key for universal layout AI parsing or edit rows manually.';
-          }
-        } else if (uploadedFileType === 'image') {
-          const defaultChan = document.getElementById('scannedChannel').value;
-          if (uploadedImageBase64 && window.Tesseract) {
-            beamImg.classList.remove('hidden');
-            status.textContent = 'No Gemini API key set — running offline OCR on uploaded image...';
-            try {
-              const ocrRes = await Tesseract.recognize(uploadedImageBase64, 'eng');
-              const ocrText = ocrRes?.data?.text || '';
-              document.getElementById('rawPdfTextDrawer').textContent = ocrText.trim() || '[No OCR text found in image.]';
-              document.getElementById('toggleRawTextBtn').classList.remove('hidden');
-              const parsedRows = parseStatementTextLocally(ocrText, defaultChan);
-              beamImg.classList.add('hidden');
-              if (parsedRows.length > 0) {
-                scannedItems = parsedRows;
-                renderScannedItems();
-                status.textContent = `Extracted ${scannedItems.length} transaction(s) via offline OCR! Review & verify amounts below.`;
-                return;
-              }
-            } catch (ocrErr) {
-              console.error('Offline image OCR error:', ocrErr);
-              beamImg.classList.add('hidden');
-            }
-          }
-          scannedItems = [{ date: getTodayISO(), desc: 'Manual Image Entry (Add Gemini API key for photo AI)', category: 'Shopping & Apparel', type: 'expense', amount: 0, channel: defaultChan }];
-          renderScannedItems();
-          status.textContent = 'Image screenshots require a Gemini API key for accurate table/receipt reading, or you can enter rows manually below.';
-        } else if (uploadedFileType === 'sample_pdf') {
+      // Sample loaders path
+      setTimeout(() => {
+        beamImg.classList.add('hidden');
+        beamPdf.classList.add('hidden');
+        if (uploadedFileType === 'sample_pdf') {
           document.getElementById('scannedMerchant').value = 'M-PAiSA & BSP Combined';
           document.getElementById('scannedChannel').value = 'M-PAiSA';
           scannedItems = [
@@ -2921,10 +3519,10 @@ ${JSON.stringify(payloadItems)}`;
           renderScannedItems();
           status.textContent = `Extracted ${scannedItems.length} itemized receipt expenses. Edit or import below.`;
         }
-      }, 800);
+      }, 450);
     }
 
-    function loadSampleReceipt() {
+        function loadSampleReceipt() {
       const svgReceipt = `
         <svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400">
           <rect width="320" height="400" fill="#fffdf7" stroke="#e2e8f0" stroke-width="2"/>
@@ -2951,6 +3549,8 @@ ${JSON.stringify(payloadItems)}`;
         </svg>
       `;
       uploadedFileType = 'sample_receipt';
+      uploadedFilesQueue = [];
+      document.getElementById('batchFileList')?.classList.add('hidden');
       resetPreviewWrappers();
       document.getElementById('receiptPreviewImg').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgReceipt);
       document.getElementById('receiptPreviewWrapper').classList.remove('hidden');
@@ -2960,6 +3560,8 @@ ${JSON.stringify(payloadItems)}`;
 
     function loadSampleStatementPDF() {
       uploadedFileType = 'sample_pdf';
+      uploadedFilesQueue = [];
+      document.getElementById('batchFileList')?.classList.add('hidden');
       resetPreviewWrappers();
       document.getElementById('pdfPreviewWrapper').classList.remove('hidden');
       document.getElementById('pdfFileName').textContent = `M-PAiSA_BSP_Statement_${formatMonthLabel(getCurrentMonthISO(0), 'short').replace(' ', '')}.pdf`;
@@ -3274,7 +3876,7 @@ ${JSON.stringify(payloadItems)}`;
         }
 
         transactions.unshift({
-          id: Date.now() + i,
+          id: generateUniqueId('tx'),
           date: dateStr,
           desc: finalDesc,
           category: finalCat,
@@ -3380,7 +3982,7 @@ function handlePayCycleChange() {
       draftSplitLines.forEach((l, i) => {
         if (l.amount > 0) {
           transactions.unshift({
-            id: Date.now() + i,
+            id: generateUniqueId('tx'),
             date: orig.date,
             desc: l.desc,
             category: l.category,
@@ -3465,7 +4067,7 @@ function handlePayCycleChange() {
       const bal = Number(prompt('Current balance in FJD:', '500'));
       if (isNaN(bal)) return;
       const prevAccounts = [...accounts];
-      accounts.push({ id: Date.now(), name, type, balance: bal });
+      accounts.push({ id: generateUniqueId('acc'), name, type, balance: bal });
       if (!saveState()) {
         accounts = prevAccounts;
         renderNetWorthTab();
@@ -3672,7 +4274,7 @@ function handlePayCycleChange() {
 
           if (hasTx) {
             transactions = parsed.transactions.map((t, idx) => ({
-              id: t.id || (Date.now() + idx),
+              id: t.id || generateUniqueId('tx'),
               date: String(t.date || getTodayISO()),
               desc: String(t.desc || 'Restored Transaction'),
               category: String(t.category || CATEGORIES[0] || 'Shopping & Apparel'),
@@ -3701,7 +4303,7 @@ function handlePayCycleChange() {
 
           if (hasAccounts) {
             accounts = parsed.accounts.map((a, idx) => ({
-              id: a.id || (Date.now() + idx),
+              id: a.id || generateUniqueId('acc'),
               name: String(a.name || 'Account'),
               type: a.type === 'liability' ? 'liability' : 'asset',
               balance: Number(a.balance) || 0
