@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VitiLedger — Personal Finance, Budgeting & AI Receipt/Statement Scanner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Supabase JS v2 SDK for Realtime Cross-Device Sync & Auth -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- PDF.js for client-side PDF parsing (M-PAiSA & BSP statements) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Tesseract.js for scanned/image-only PDF OCR fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- MODAL 3: SPLIT TRANSACTION ITEMIZER -->
+  <div id="splitTxModal" role="dialog" aria-modal="true" aria-labelledby="splitModalTitle" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="splitModalTitle" class="font-bold text-slate-900 text-sm">Split Transaction Across Categories</h3>
+          <p id="splitOriginalInfo" class="text-[11px] text-slate-500"></p>
+        </div>
+        <button type="button" onclick="closeSplitModal()" aria-label="Close split transaction modal" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="splitRowsContainer" class="space-y-2 text-xs"></div>
+      <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+        <button type="button" onclick="addSplitLine()" class="text-emerald-600 font-semibold hover:underline">+ Add Split Line</button>
+        <div id="splitSumStatus" class="font-bold text-slate-700"></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeSplitModal()" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium">Cancel</button>
+        <button type="button" onclick="confirmSplitTransaction()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Save Split</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="text-slate-800 antialiased">
+  <div class="flex h-screen overflow-hidden">
+    <!-- Sidebar Navigation -->
+    <aside class="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-white">
+      <div class="flex items-center gap-3 px-6 py-5 border-b border-slate-800">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
+          <i data-lucide="wallet" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-lg tracking-tight leading-none">VitiLedger</h1>
+          <span class="text-[11px] text-emerald-400 font-medium tracking-wider uppercase">Fiji Finance Pro</span>
+        </div>
+      </div>
+
+      <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
+        <button onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-emerald-600 text-white transition">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard
+        </button>
+        <button onclick="switchTab('transactions')" id="nav-transactions" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <i data-lucide="arrow-left-right" class="w-4 h-4"></i> Ledger & Transactions
+        </button>
+        <button onclick="switchTab('budgets')" id="nav-budgets" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <i data-lucide="pie-chart" class="w-4 h-4"></i> Category Budgets
+        </button>
+        <button onclick="switchTab('networth')" id="nav-networth" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <i data-lucide="landmark" class="w-4 h-4"></i> Net Worth &amp; UTOF
+        </button>
+        <button onclick="switchTab('rules')" id="nav-rules" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <i data-lucide="wand-2" class="w-4 h-4"></i> Auto-Category Rules
+        </button>
+        <button onclick="switchTab('advisor')" id="nav-advisor" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i> VitiAI Advisor
+        </button>
+      </nav>
+
+      <!-- Quick Receipt & Statement CTA in Sidebar -->
+      <div class="p-4 m-3 rounded-xl bg-slate-800/80 border border-slate-700">
+        <div class="flex items-center gap-2 text-emerald-400 text-xs font-semibold mb-1">
+          <i data-lucide="scan-line" class="w-4 h-4"></i> Receipt & PDF Scanner
+        </div>
+        <p class="text-xs text-slate-400 mb-3">Upload receipts (images) or M-PAiSA & BSP PDF statements to auto-extract transactions.</p>
+        <button onclick="openScannerModal()" class="w-full py-2 px-3 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg shadow transition flex items-center justify-center gap-1.5">
+          <i data-lucide="file-up" class="w-3.5 h-3.5"></i> Scan Receipt / PDF
+        </button>
+      </div>
+
+      <!-- Cloud Sync Status & Login Trigger -->
+      <div class="px-4 py-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs">
+        <button type="button" onclick="openCloudSyncModal()" class="flex items-center gap-2 text-slate-300 hover:text-white transition text-left">
+          <span id="sidebarSyncDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="sidebarSyncLabel" class="font-medium truncate max-w-[135px]">Cloud Sync: Local</span>
+        </button>
+        <button type="button" onclick="openCloudSyncModal()" class="text-[11px] font-semibold text-emerald-400 hover:underline">Setup</button>
+      </div>
+
+      <div class="px-4 py-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+        <span>Currency: <strong class="text-white">FJD ($)</strong></span>
+        <div class="flex items-center gap-2.5">
+          <input type="file" id="restoreBackupInput" accept=".json,application/json" class="hidden" onchange="handleRestoreBackupFile(event)">
+          <button onclick="exportData()" class="hover:text-emerald-400 transition flex items-center gap-1" title="Export JSON Backup">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Backup
+          </button>
+          <span class="text-slate-700">|</span>
+          <button onclick="triggerRestoreBackup()" class="hover:text-sky-400 transition flex items-center gap-1" title="Restore from JSON Backup">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i> Restore
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <!-- Top Header -->
+      <header class="bg-white border-b border-slate-200 px-4 md:px-8 py-3.5 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <button type="button" id="mobileMenuBtn" onclick="toggleMobileMenu()" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileMenu" class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div>
+            <h2 id="page-title" class="text-lg font-bold text-slate-900">Executive Dashboard</h2>
+            <p class="text-xs text-slate-500 hidden sm:block" id="current-month-label">Cash Flow &amp; Budget Health</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="headerSyncBtn" type="button" onclick="openCloudSyncModal()" title="Supabase Realtime Cloud Sync" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
+            <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="headerSyncLabel" class="hidden sm:inline">Local Only</span>
+          </button>
+          <button id="privacyToggleBtn" type="button" onclick="togglePrivacyMask()" aria-label="Hide or show dollar balances" aria-pressed="false" title="Hide / Show Dollar Balances" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
+            <i id="privacyToggleIcon" data-lucide="eye" class="w-3.5 h-3.5 text-slate-600"></i>
+            <span id="privacyToggleLabel" class="hidden lg:inline">Hide Balances</span>
+          </button>
+          <select id="monthFilter" onchange="handleMonthFilterChange()" class="text-xs font-medium bg-slate-100 border-0 rounded-lg px-3 py-2 text-slate-700 focus:ring-2 focus:ring-emerald-500">
+            <option value="ALL">All Time</option>
+          </select>
+
+          <button onclick="openScannerModal()" class="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm transition">
+            <i data-lucide="receipt" class="w-3.5 h-3.5 text-emerald-400"></i>
+            <span>Scan Receipt / PDF</span>
+          </button>
+
+          <button onclick="openAddTxModal()" class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm transition">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Add Entry</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Mobile Nav Drawer -->
+      <div id="mobileMenu" class="hidden md:hidden bg-slate-900 text-white px-4 py-3 space-y-1">
+        <button onclick="switchTab('dashboard'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-slate-800">Dashboard</button>
+        <button onclick="switchTab('transactions'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-slate-800">Transactions</button>
+        <button onclick="switchTab('budgets'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-slate-800">Category Budgets</button>
+        <button onclick="switchTab('networth'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-slate-800">Net Worth &amp; UTOF</button>
+        <button onclick="switchTab('rules'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-slate-800">Auto-Category Rules</button>
+        <button onclick="switchTab('advisor'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-slate-800">VitiAI Advisor</button>
+        <div class="pt-2 mt-2 border-t border-slate-800 flex items-center justify-between px-3">
+          <button type="button" onclick="openCloudSyncModal(); toggleMobileMenu()" class="text-xs text-amber-300 font-semibold flex items-center gap-1.5">
+            <span id="mobileSyncDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span id="mobileSyncLabel">Cloud Sync (Setup / Login)</span>
+          </button>
+        </div>
+        <div class="pt-2 mt-2 border-t border-slate-800 flex items-center gap-3 px-3">
+          <button onclick="exportData(); toggleMobileMenu()" class="text-xs text-emerald-400 font-semibold flex items-center gap-1">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Backup JSON
+          </button>
+          <button onclick="triggerRestoreBackup(); toggleMobileMenu()" class="text-xs text-sky-400 font-semibold flex items-center gap-1">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i> Restore JSON
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Workspace -->
+      <main class="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 custom-scrollbar">
+        <div id="storageWarningBanner" role="alert" class="hidden bg-rose-50 border border-rose-300 text-rose-900 px-4 py-3 rounded-xl shadow-sm flex items-center justify-between gap-3 text-xs">
+          <div class="flex items-center gap-2.5">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600 shrink-0"></i>
+            <div>
+              <strong class="font-bold">Storage Save Failed:</strong>
+              <span>Browser storage is full or blocked. Recent changes could not be saved and may disappear on reload.</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="exportData()" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold">Export Backup</button>
+            <button type="button" onclick="updateSaveStatusBanner(false)" class="text-rose-700 hover:underline font-semibold">Dismiss</button>
+          </div>
+        </div>
+
+        <!-- TAB 1: DASHBOARD -->
+        <section id="tab-dashboard" class="space-y-6">
+          <!-- KPI Strip -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>Monthly Income</span>
+                <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="trending-up" class="w-3.5 h-3.5"></i></span>
+              </div>
+              <div id="kpi-income" class="text-xl font-bold text-slate-900 sensitive-val">$0.00</div>
+              <div class="text-[11px] text-emerald-600 mt-1 font-medium">Salary & Side Income</div>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>Total Expenses</span>
+                <span class="p-1.5 rounded-lg bg-rose-50 text-rose-600"><i data-lucide="trending-down" class="w-3.5 h-3.5"></i></span>
+              </div>
+              <div id="kpi-expense" class="text-xl font-bold text-slate-900 sensitive-val">$0.00</div>
+              <div id="kpi-tx-count" class="text-[11px] text-slate-400 mt-1">0 transactions logged</div>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>Net Cash Flow</span>
+                <span class="p-1.5 rounded-lg bg-blue-50 text-blue-600"><i data-lucide="wallet" class="w-3.5 h-3.5"></i></span>
+              </div>
+              <div id="kpi-net" class="text-xl font-bold text-slate-900 sensitive-val">$0.00</div>
+              <div id="kpi-savings-rate" class="text-[11px] text-blue-600 mt-1 font-medium">0% net retention</div>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>Budget Used</span>
+                <span class="p-1.5 rounded-lg bg-amber-50 text-amber-600"><i data-lucide="pie-chart" class="w-3.5 h-3.5"></i></span>
+              </div>
+              <div id="kpi-budget-pct" class="text-xl font-bold text-slate-900">0%</div>
+              <div class="w-full bg-slate-100 h-1.5 rounded-full mt-2 overflow-hidden">
+                <div id="kpi-budget-bar" class="bg-emerald-500 h-full rounded-full transition-all" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div class="bg-gradient-to-br from-slate-900 to-slate-800 text-white p-4 rounded-xl shadow-sm">
+              <div class="flex items-center justify-between text-xs text-slate-300 mb-1">
+                <span>Safe Daily Spend</span>
+                <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+              </div>
+              <div id="kpi-safe-daily" class="text-xl font-bold text-emerald-400 sensitive-val">$0.00<span class="text-xs font-normal text-slate-300">/day</span></div>
+              <div id="kpi-days-left" class="text-[11px] text-slate-400 mt-1">Remaining budget allowance</div>
+            </div>
+          </div>
+
+          <!-- Charts Row -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+              <h3 class="text-sm font-semibold text-slate-800 mb-4">Spending by Category</h3>
+              <div class="h-60 relative flex items-center justify-center">
+                <canvas id="categoryChart"></canvas>
+              </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm lg:col-span-2">
+              <div class="flex items-center justify-between gap-2 mb-4">
+                <div>
+                  <h3 class="text-sm font-semibold text-slate-800">6-Month Income vs. Expense Trend</h3>
+                  <p id="cashflowWindowLabel" class="text-[11px] text-slate-400">Live ledger tracking • FJD ($)</p>
+                </div>
+                <span class="text-xs text-slate-400">FJD ($)</span>
+              </div>
+              <div class="h-60 relative">
+                <canvas id="cashflowChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Row: Recent Activity & Top Budgets -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm lg:col-span-2">
+              <div class="flex items-center justify-between mb-4">
+                <h3 class="text-sm font-semibold text-slate-800">Recent Transactions</h3>
+                <button onclick="switchTab('transactions')" class="text-xs font-medium text-emerald-600 hover:text-emerald-700">View Full Ledger &rarr;</button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-slate-100 text-[11px] uppercase text-slate-400">
+                      <th class="py-2">Date</th>
+                      <th class="py-2">Merchant / Description</th>
+                      <th class="py-2">Category</th>
+                      <th class="py-2">Channel</th>
+                      <th class="py-2 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody id="recent-tx-body" class="divide-y divide-slate-100 text-xs"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between mb-4">
+                <h3 class="text-sm font-semibold text-slate-800">Top Category Limits</h3>
+                <button onclick="switchTab('budgets')" class="text-xs font-medium text-emerald-600 hover:text-emerald-700">Manage</button>
+              </div>
+              <div id="dashboard-budget-list" class="space-y-4"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: TRANSACTIONS LEDGER -->
+        <section id="tab-transactions" class="hidden space-y-4">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <div class="relative flex-1 min-w-[200px] max-w-xs">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+                <input type="text" id="searchInput" oninput="renderTransactionsTable()" placeholder="Search merchant, item..." class="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
+              </div>
+              <select id="filterCategory" onchange="renderTransactionsTable()" class="text-xs border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700">
+                <option value="ALL">All Categories</option>
+              </select>
+              <select id="filterChannel" onchange="renderTransactionsTable()" class="text-xs border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700">
+                <option value="ALL">All Payment Channels</option>
+                <option value="M-PAiSA">M-PAiSA</option>
+                <option value="BSP Card">BSP Card / Online</option>
+                <option value="ANZ">ANZ</option>
+                <option value="Westpac">Westpac</option>
+                <option value="MyCash">MyCash</option>
+                <option value="Cash">Cash</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" id="aiCategorizeLedgerBtn" onclick="categorizeLedgerNarrationsWithGemini(true)" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition flex items-center gap-1.5" title="Use Gemini AI (via x-goog-api-key) to categorize unmatched transaction narrations">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-600"></i> AI Categorize Narrations
+              </button>
+              <button onclick="exportCSV()" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i> Export CSV
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th class="px-4 py-3">Date</th>
+                    <th class="px-4 py-3">Description / Merchant</th>
+                    <th class="px-4 py-3">Category</th>
+                    <th class="px-4 py-3">Channel</th>
+                    <th class="px-4 py-3 text-right">Amount (FJD)</th>
+                    <th class="px-4 py-3 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="full-tx-body" class="divide-y divide-slate-100 text-xs"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: CATEGORY BUDGETS -->
+        <section id="tab-budgets" class="hidden space-y-6">
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-base font-bold text-slate-800">Category Budgets</h3>
+                <p class="text-xs text-slate-500">Click any budget limit to customize your monthly FJD target.</p>
+              </div>
+            </div>
+            <div id="budget-cards-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+          </div>
+        </section>
+<!-- TAB: NET WORTH & UTOF PORTFOLIO -->
+        <section id="tab-networth" class="hidden space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+              <div class="text-xs text-slate-500 mb-1">Total Assets (BSP, M-PAiSA, UTOF, ETFs)</div>
+              <div id="nw-total-assets" class="text-2xl font-bold text-emerald-600 sensitive-val">$0.00</div>
+              <div class="text-[11px] text-slate-400 mt-1">Cash wallets + investments</div>
+            </div>
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+              <div class="text-xs text-slate-500 mb-1">Total Liabilities / Loans</div>
+              <div id="nw-total-liabilities" class="text-2xl font-bold text-rose-600 sensitive-val">$0.00</div>
+              <div class="text-[11px] text-slate-400 mt-1">Outstanding balances</div>
+            </div>
+            <div class="bg-gradient-to-br from-slate-900 to-emerald-950 text-white p-5 rounded-xl shadow-sm">
+              <div class="text-xs text-emerald-300 mb-1">Net Worth (FJD)</div>
+              <div id="nw-net-worth" class="text-2xl font-bold text-white sensitive-val">$0.00</div>
+              <div class="text-[11px] text-slate-300 mt-1">Assets minus liabilities</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="text-base font-bold text-slate-800">Accounts, UTOF & Liabilities</h3>
+                  <p class="text-xs text-slate-500">Update balances anytime as UTOF dividends or account transfers occur.</p>
+                </div>
+                <button onclick="addAssetAccountPrompt()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Account
+                </button>
+              </div>
+              <div id="assets-list-container" class="space-y-2.5"></div>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+              <h3 class="text-sm font-bold text-slate-800">Debt Payoff Estimator</h3>
+              <p class="text-xs text-slate-500">Estimate payoff timeline for a loan or card balance.</p>
+              <div class="space-y-3 text-xs">
+                <div>
+                  <label class="block font-medium text-slate-700 mb-1">Balance (FJD)</label>
+                  <input type="number" id="debtBalanceInput" value="2500" oninput="calcDebtPayoff()" class="w-full px-3 py-2 border border-slate-200 rounded-lg">
+                </div>
+                <div>
+                  <label class="block font-medium text-slate-700 mb-1">Annual Interest Rate (%)</label>
+                  <input type="number" step="0.1" id="debtAprInput" value="8.5" oninput="calcDebtPayoff()" class="w-full px-3 py-2 border border-slate-200 rounded-lg">
+                </div>
+                <div>
+                  <label class="block font-medium text-slate-700 mb-1">Monthly Payment (FJD)</label>
+                  <input type="number" id="debtPmtInput" value="250" oninput="calcDebtPayoff()" class="w-full px-3 py-2 border border-slate-200 rounded-lg">
+                </div>
+                <div id="debtPayoffResult" class="p-3 rounded-xl bg-emerald-50 text-emerald-900 font-semibold"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: AUTO-CATEGORIZATION RULES -->
+        <section id="tab-rules" class="hidden space-y-6">
+          <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="text-base font-bold text-slate-800">Merchant Memory & Auto-Categorization Rules</h3>
+                <p class="text-xs text-slate-500">Evaluated by <strong>specificity</strong> (longest keyword matches first) so narrow rules always beat broad ones.</p>
+              </div>
+              <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto text-xs">
+                <input type="text" id="newRuleKeyword" onkeydown="if(event.key==='Enter'){event.preventDefault();addCategoryRule();}" placeholder="Keyword (e.g. TotalEnergies)" class="w-full sm:w-48 min-w-0 px-3 py-2 border border-slate-200 rounded-lg">
+                <select id="newRuleCategory" class="w-full sm:w-48 min-w-0 px-3 py-2 border border-slate-200 rounded-lg bg-white"></select>
+                <button type="button" onclick="addCategoryRule()" class="w-full sm:w-auto shrink-0 whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-2 rounded-lg">Add Rule</button>
+              </div>
+            </div>
+            <div id="rules-list-container" class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden"></div>
+          </div>
+        </section>
+
+        <!-- TAB 5: VITIAI ADVISOR -->
+        <section id="tab-advisor" class="hidden space-y-6">
+          <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white p-6 rounded-2xl shadow-md space-y-4">
+            <div class="flex items-start justify-between gap-4 flex-wrap">
+              <div class="max-w-xl">
+                <div class="flex items-center gap-2 flex-wrap mb-3">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Gemini-Powered Cash Flow Advisor
+                  </span>
+                  <span id="advisorEngineBadge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 text-[11px] font-medium">
+                    Local Diagnostics Mode
+                  </span>
+                </div>
+                <h3 class="text-xl font-bold mb-2">VitiAI Financial Health Check</h3>
+                <p class="text-xs text-slate-300 leading-relaxed">Sends your aggregated FJD totals, category burn vs. budget limits, top merchants, and M-PAiSA / BSP channel split to Gemini for tailored advice—or runs local data-driven diagnostics when no API key is configured.</p>
+              </div>
+              <button id="runAuditBtn" onclick="runFinancialAudit()" class="bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-700/60 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow transition flex items-center gap-2">
+                <i data-lucide="cpu" class="w-4 h-4"></i> <span id="runAuditBtnLabel">Run Live Audit</span>
+              </button>
+            </div>
+
+            <!-- Inline Gemini Key & Custom Focus Controls -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-white/10">
+              <div class="md:col-span-5">
+                <label class="block text-[11px] text-slate-300 font-medium mb-1">Gemini API Key (synced with Receipt Scanner)</label>
+                <div class="flex items-center gap-1.5">
+                  <input type="password" id="advisorApiKeyInput" onchange="syncApiKeyFromAdvisor()" placeholder="AIzaSy... (Add key for live Gemini AI)" class="w-full text-xs px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-700 text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400">
+                  <button type="button" onclick="syncApiKeyFromAdvisor(true)" class="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-emerald-300 shrink-0">Save</button>
+                </div>
+              </div>
+              <div class="md:col-span-7">
+                <label class="block text-[11px] text-slate-300 font-medium mb-1">Optional Focus Question or Goal (e.g., "How can I save $400/mo more for UTOF?")</label>
+                <input type="text" id="advisorFocusPrompt" onkeydown="if(event.key==='Enter'){event.preventDefault();runFinancialAudit();}" placeholder="Leave blank for a full monthly cash-flow, budget overrun & channel audit..." class="w-full text-xs px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-700 text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400">
+              </div>
+            </div>
+
+            <div id="auditStatusBanner" class="hidden pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2.5">
+                <span id="auditStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="auditStatusText" class="font-semibold text-white"></span>
+              </div>
+              <span id="auditStatusMeta" class="text-[11px] text-slate-300 font-mono"></span>
+            </div>
+          </div>
+
+          <div id="advisor-output" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL 1: AI RECEIPT & PDF STATEMENT SCANNER -->
+  <div id="scannerModal" role="dialog" aria-modal="true" aria-labelledby="scannerModalTitle" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+            <i data-lucide="scan-line" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="scannerModalTitle" class="font-bold text-slate-900 text-sm">AI Receipt & Statement Scanner (Image + PDF)</h3>
+            <p class="text-[11px] text-slate-500">Upload a receipt photo or M-PAiSA / BSP PDF statement to extract every expense & deposit</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeScannerModal()" aria-label="Close scanner modal" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto custom-scrollbar grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left Column: Upload & Preview -->
+        <div class="lg:col-span-5 space-y-4">
+          <div id="dropZone" onclick="document.getElementById('receiptFileInput').click()" class="border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-xl p-5 text-center cursor-pointer transition bg-slate-50/70 relative overflow-hidden">
+            <input type="file" id="receiptFileInput" accept="image/*,application/pdf,.pdf" multiple class="hidden" onchange="handleFileUpload(event)">
+            <input type="file" id="cameraCaptureInput" accept="image/*" capture="environment" class="hidden" onchange="handleFileUpload(event)">
+            
+            <div id="uploadPlaceholder" class="space-y-2 py-3">
+              <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                <i data-lucide="file-up" class="w-6 h-6"></i>
+              </div>
+              <p class="text-xs font-semibold text-slate-700">Click to upload Receipt Images or PDF Statements</p>
+              <p class="text-[11px] text-slate-400">Multi-file batch supported • M-PAiSA / BSP PDFs &amp; JPG/PNG/WEBP</p>
+            </div>
+
+            <!-- Image Preview -->
+            <div id="receiptPreviewWrapper" class="hidden relative">
+              <img id="receiptPreviewImg" src="" alt="Receipt Preview" class="max-h-56 mx-auto rounded-lg shadow-sm object-contain">
+              <div id="scannerBeam" class="hidden scanner-beam"></div>
+            </div>
+
+            <!-- PDF / Batch Preview Badge -->
+            <div id="pdfPreviewWrapper" class="hidden relative py-3 space-y-1.5">
+              <div class="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-sm">
+                <i data-lucide="files" class="w-7 h-7"></i>
+              </div>
+              <div id="pdfFileName" class="text-xs font-bold text-slate-800 truncate px-4">statement.pdf</div>
+              <div id="pdfPageCount" class="text-[11px] text-emerald-600 font-medium">Document Ready</div>
+              <div id="batchFileList" class="hidden text-[10px] text-slate-500 max-h-16 overflow-y-auto px-3 space-y-0.5 text-left"></div>
+              <div id="pdfScannerBeam" class="hidden scanner-beam"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="document.getElementById('cameraCaptureInput').click()" class="py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold rounded-lg transition flex items-center justify-center gap-1.5">
+              <i data-lucide="camera" class="w-3.5 h-3.5 text-emerald-600"></i> Take Receipt Photo
+            </button>
+            <button type="button" onclick="document.getElementById('receiptFileInput').click()" class="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg transition flex items-center justify-center gap-1.5">
+              <i data-lucide="folder-plus" class="w-3.5 h-3.5 text-slate-600"></i> Choose Files (Batch)
+            </button>
+          </div>
+
+          <!-- Optional Gemini API Key Input for Live AI Parsing -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                <i data-lucide="key" class="w-3 h-3 text-emerald-600"></i> Gemini API Key (Optional for Live AI OCR)
+              </label>
+              <button type="button" onclick="clearStoredApiKey()" class="text-[10px] font-semibold text-rose-600 hover:underline">Clear Key</button>
+            </div>
+            <input type="password" id="geminiApiKeyInput" onchange="saveApiKey()" placeholder="AIzaSy... (Leave blank for offline PDF/Receipt parser)" class="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-emerald-500">
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <label class="inline-flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer">
+                <input type="checkbox" id="persistApiKeyCheckbox" onchange="handlePersistKeyToggle(this.checked)" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                <span>Remember across browser sessions (localStorage)</span>
+              </label>
+            </div>
+            <p class="text-[10px] text-slate-500 leading-snug">
+              <strong>Data notice:</strong> Without a key, all parsing runs 100% offline in your browser. When a key is set, receipt images or PDF text are sent directly to Google&rsquo;s Gemini API via <code>x-goog-api-key</code> header.
+            </p>
+          </div>
+
+          <!-- Action Buttons & Sample Loaders -->
+          <div class="space-y-2">
+            <button id="extractBtn" onclick="processUploadedFile()" disabled class="w-full py-2.5 px-3 bg-emerald-600 disabled:bg-slate-300 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5 shadow-sm">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Extract Transactions Now
+            </button>
+            <button type="button" id="aiCategorizeScannedBtn" onclick="categorizeScannedItemsWithGemini()" class="w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg transition flex items-center justify-center gap-1.5">
+              <i data-lucide="wand-2" class="w-3.5 h-3.5 text-amber-600"></i> AI Categorize Extracted Narrations
+            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="loadSampleReceipt()" class="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg transition flex items-center justify-center gap-1">
+                <i data-lucide="receipt" class="w-3.5 h-3.5"></i> Sample Receipt
+              </button>
+              <button onclick="loadSampleStatementPDF()" class="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg transition flex items-center justify-center gap-1">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-rose-600"></i> Sample M-PAiSA/BSP PDF
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Extracted Expense Table -->
+        <div class="lg:col-span-7 flex flex-col justify-between bg-slate-50 rounded-xl border border-slate-200 p-4">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 mb-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Extracted Transactions / Line Items</h4>
+                  <button type="button" id="toggleRawTextBtn" onclick="toggleRawPdfText()" class="hidden text-[10px] font-semibold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2 py-0.5 rounded">View Raw PDF Text</button>
+                  <span id="overlapBadge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">0 overlaps detected</span>
+                </div>
+                <p id="scanStatusText" class="text-[11px] text-slate-500">Upload a receipt image or M-PAiSA / BSP PDF statement to begin.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <input type="text" id="scannedMerchant" placeholder="Source / Store" class="text-xs px-2.5 py-1 border border-slate-200 rounded-lg bg-white w-32 font-medium">
+                <select id="scannedChannel" onchange="updateDefaultChannelForRows(this.value)" class="text-xs px-2 py-1 border border-slate-200 rounded-lg bg-white">
+                  <option value="M-PAiSA">M-PAiSA</option>
+                  <option value="BSP Card">BSP Card</option>
+                  <option value="Cash">Cash</option>
+                  <option value="ANZ">ANZ</option>
+                  <option value="MyCash">MyCash</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="rawPdfTextDrawer" class="hidden mb-3 p-2.5 bg-slate-900 text-emerald-300 font-mono text-[10px] rounded-lg max-h-36 overflow-y-auto whitespace-pre-wrap"></div>
+            <div class="max-h-72 overflow-y-auto custom-scrollbar">
+              <table class="w-full text-left text-xs">
+                <thead class="text-[10px] uppercase text-slate-400 border-b border-slate-200">
+                  <tr>
+                    <th class="py-1.5">Date</th>
+                    <th class="py-1.5">Description</th>
+                    <th class="py-1.5">Category</th>
+                    <th class="py-1.5">Type</th>
+                    <th class="py-1.5 text-right">Amount</th>
+                    <th class="py-1.5 text-center"></th>
+                  </tr>
+                </thead>
+                <tbody id="extractedItemsBody" class="divide-y divide-slate-200/70">
+                  <tr>
+                    <td colspan="6" class="py-10 text-center text-slate-400">No items extracted yet.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="overlapBanner" class="hidden mt-2.5 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-center justify-between gap-2 flex-wrap">
+            <span id="overlapBannerText">Possible statement/receipt overlap found.</span>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="skipAllOverlappingItems()" class="px-2.5 py-1 rounded bg-amber-200/80 hover:bg-amber-300 text-amber-950 font-semibold text-[10px]">Skip Overlaps</button>
+              <button type="button" onclick="keepAllOverlappingItems()" class="px-2.5 py-1 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold text-[10px]">Keep All</button>
+            </div>
+          </div>
+          <div class="pt-3 mt-3 border-t border-slate-200 flex items-center justify-between flex-wrap gap-2">
+            <div class="text-xs space-x-3">
+              <span class="text-slate-500">Expenses: <strong id="extractedExpenseTotal" class="text-rose-600">$0.00</strong></span>
+              <span class="text-slate-500">Income: <strong id="extractedIncomeTotal" class="text-emerald-600">$0.00</strong></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="addBlankExtractedRow()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 font-medium">+ Add Row</button>
+              <button id="importAllBtn" onclick="importAllScannedItems()" disabled class="bg-emerald-600 disabled:bg-slate-300 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow transition">
+                Import All to Ledger
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: ADD MANUAL TRANSACTION -->
+  <div id="addTxModal" role="dialog" aria-modal="true" aria-labelledby="addTxModalTitle" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 id="addTxModalTitle" class="font-bold text-slate-900">Record Transaction</h3>
+        <button type="button" onclick="closeAddTxModal()" aria-label="Close record transaction modal" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <form onsubmit="handleManualTxSubmit(event)" class="space-y-3.5 text-xs">
+        <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
+          <button type="button" id="typeExpenseBtn" onclick="setTxType('expense')" class="py-1.5 rounded-md font-semibold bg-white text-rose-600 shadow-sm">Expense (-)</button>
+          <button type="button" id="typeIncomeBtn" onclick="setTxType('income')" class="py-1.5 rounded-md font-semibold text-slate-600">Income (+)</button>
+        </div>
+        <input type="hidden" id="txType" value="expense">
+
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">Merchant / Description</label>
+          <input type="text" id="txDesc" required placeholder="e.g., NewWorld IGA Groceries" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Amount (FJD)</label>
+            <input type="number" step="0.01" min="0.01" id="txAmount" required placeholder="0.00" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Date</label>
+            <input type="date" id="txDate" required class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block font-medium text-slate-700">Category</label>
+              <div class="flex items-center gap-2">
+                <button type="button" id="aiSuggestCatBtn" onclick="suggestManualTxCategory()" class="text-[11px] font-semibold text-amber-600 hover:text-amber-700 flex items-center gap-0.5" title="Auto-detect via rules or Gemini AI">
+                  <i data-lucide="sparkles" class="w-3 h-3"></i> Auto
+                </button>
+                <button type="button" onclick="toggleCustomCategoryBox(true)" class="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700">+ New</button>
+              </div>
+            </div>
+            <select id="txCategory" onchange="handleTxCategorySelectChange(this)" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"></select>
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Payment Channel</label>
+            <select id="txChannel" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white">
+              <option value="M-PAiSA">M-PAiSA</option>
+              <option value="BSP Card">BSP Card</option>
+              <option value="Cash">Cash</option>
+              <option value="ANZ">ANZ</option>
+              <option value="Westpac">Westpac</option>
+              <option value="MyCash">MyCash</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Inline Custom Category Creator -->
+        <div id="customCategoryBox" class="hidden p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-emerald-900">Create Custom Category</span>
+            <button type="button" onclick="toggleCustomCategoryBox(false)" class="text-slate-400 hover:text-slate-600 text-[11px]">Cancel</button>
+          </div>
+          <div class="grid grid-cols-12 gap-2">
+            <input type="text" id="newCustomCatName" onkeydown="if(event.key==='Enter'){event.preventDefault();saveCustomCategoryFromModal();}" placeholder="e.g., Gym & Fitness" class="col-span-7 px-2.5 py-1.5 text-xs border border-emerald-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+            <input type="number" step="1" min="0" id="newCustomCatBudget" onkeydown="if(event.key==='Enter'){event.preventDefault();saveCustomCategoryFromModal();}" placeholder="Budget $ (opt)" class="col-span-5 px-2.5 py-1.5 text-xs border border-emerald-300 rounded-lg bg-white focus:outline-none focus:border-emerald-600">
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] text-emerald-700">Updates ledger, budgets, rules &amp; scanner globally.</span>
+            <button type="button" onclick="saveCustomCategoryFromModal()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm">Add Category</button>
+          </div>
+        </div>
+
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeAddTxModal()" class="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-medium">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow">Save Transaction</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: SUPABASE REALTIME CLOUD SYNC & AUTH -->
+  <div id="cloudSyncModal" role="dialog" aria-modal="true" aria-labelledby="cloudSyncModalTitle" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+            <i data-lucide="cloud" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="cloudSyncModalTitle" class="font-bold text-slate-900 text-sm">Supabase Real-Time Cross-Device Sync</h3>
+            <p class="text-[11px] text-slate-500">Sync your FJD ledger, budgets, accounts &amp; rules live across PC and phone</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeCloudSyncModal()" aria-label="Close cloud sync modal" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto custom-scrollbar space-y-5 text-xs">
+        <!-- Connection Status Banner -->
+        <div id="cloudStatusCard" class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span id="modalSyncDot" class="w-2.5 h-2.5 rounded-full bg-slate-400 shrink-0"></span>
+            <div>
+              <div id="modalSyncHeadline" class="font-bold text-slate-800">Not Connected (Browser Local Mode)</div>
+              <div id="modalSyncSubtext" class="text-[11px] text-slate-500">Connect your free Supabase project below to sync automatically.</div>
+            </div>
+          </div>
+          <button type="button" id="manualSyncNowBtn" onclick="forceCloudSyncNow()" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0">Sync Now</button>
+        </div>
+
+        <!-- Step 1: Project URL & Anon Key -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-800 uppercase tracking-wider text-[11px]">1. Supabase Project Credentials</span>
+            <button type="button" onclick="toggleSqlSetupBox()" class="text-emerald-600 hover:underline font-semibold text-[11px]">View 1-Click SQL Setup &darr;</button>
+          </div>
+          <div class="grid grid-cols-1 gap-2.5">
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Project URL</label>
+              <input type="url" id="sbUrlInput" placeholder="https://your-project-id.supabase.co" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 font-mono text-[11px]">
+            </div>
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Publishable / Anon Public Key</label>
+              <input type="password" id="sbAnonKeyInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 font-mono text-[11px]">
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <button type="button" onclick="saveSupabaseConfig()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">Save Project Config</button>
+            <button type="button" onclick="clearSupabaseConfig()" class="text-rose-600 hover:underline font-medium">Disconnect</button>
+          </div>
+        </div>
+
+        <!-- Collapsible SQL Setup Guide -->
+        <div id="sqlSetupBox" class="hidden p-3.5 rounded-xl bg-slate-900 text-slate-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-emerald-400">Run this once in Supabase &rarr; SQL Editor:</span>
+            <button type="button" onclick="copySupabaseSql()" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-semibold">Copy SQL</button>
+          </div>
+          <pre id="supabaseSetupSqlCode" class="text-[10px] font-mono text-emerald-200 overflow-x-auto whitespace-pre leading-relaxed">create table if not exists public.vitiledger_state (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  payload jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.vitiledger_state enable row level security;
+
+create policy "Users manage own VitiLedger state"
+  on public.vitiledger_state
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+alter publication supabase_realtime add table public.vitiledger_state;</pre>
+        </div>
+
+        <!-- Step 2: Account Sign-In / Sign-Up -->
+        <div id="sbAuthSection" class="space-y-3 pt-3 border-t border-slate-200">
+          <span class="font-bold text-slate-800 uppercase tracking-wider text-[11px] block">2. Account Login (Use Same Email on PC &amp; Phone)</span>
+
+          <!-- Signed-Out Form -->
+          <div id="sbSignedOutForm" class="space-y-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Email</label>
+                <input type="email" id="sbEmailInput" placeholder="you@example.com" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Password</label>
+                <input type="password" id="sbPasswordInput" onkeydown="if(event.key==='Enter'){event.preventDefault();signInSupabase();}" placeholder="Min 6 characters" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <button type="button" id="sbSignInBtn" onclick="signInSupabase()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm">Sign In</button>
+              <button type="button" id="sbSignUpBtn" onclick="signUpSupabase()" class="px-4 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold">Create Account</button>
+            </div>
+          </div>
+
+          <!-- Signed-In Panel -->
+          <div id="sbSignedInPanel" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="text-[11px] text-emerald-700 font-semibold">Signed in &amp; Realtime Sync Active</div>
+                <div id="sbSignedInEmail" class="text-xs font-bold text-slate-900"></div>
+              </div>
+              <button type="button" onclick="signOutSupabase()" class="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold">Sign Out</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-emerald-200/70">
+              <button type="button" onclick="pushLocalStateToCloud(true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold">Push This Device &rarr; Cloud</button>
+              <button type="button" onclick="pullCloudStateToLocal(true)" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-[11px] font-semibold">Pull Cloud &rarr; This Device</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: SYNC CONFLICT RESOLUTION -->
+  <div id="syncConflictModal" role="dialog" aria-modal="true" aria-labelledby="syncConflictTitle" class="hidden fixed inset-0 z-[60] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden border border-amber-300">
+      <div class="px-6 py-4 bg-amber-50 border-b border-amber-200 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+            <i data-lucide="git-compare" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="syncConflictTitle" class="font-bold text-slate-900 text-sm">Cloud vs. Local Sync Conflict</h3>
+            <p id="syncConflictSubtitle" class="text-[11px] text-amber-800">Both this device and Supabase have different changes — choose how to resolve.</p>
+          </div>
+        </div>
+        <button type="button" onclick="deferSyncConflict()" aria-label="Defer conflict resolution" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs">
+        <p id="syncConflictReason" class="text-slate-600 leading-relaxed"></p>
+
+        <!-- Side-by-Side Comparison Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl border-2 border-emerald-200 bg-emerald-50/50 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-900 uppercase tracking-wider text-[10px]">This Device (Local)</span>
+              <span id="conflictLocalBadge" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Current</span>
+            </div>
+            <div id="conflictLocalStats" class="font-bold text-slate-900 text-sm"></div>
+            <div id="conflictLocalTime" class="text-[11px] text-slate-500"></div>
+          </div>
+
+          <div class="p-3.5 rounded-xl border-2 border-sky-200 bg-sky-50/50 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sky-900 uppercase tracking-wider text-[10px]">Supabase (Cloud)</span>
+              <span id="conflictCloudBadge" class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-semibold">Remote</span>
+            </div>
+            <div id="conflictCloudStats" class="font-bold text-slate-900 text-sm"></div>
+            <div id="conflictCloudTime" class="text-[11px] text-slate-500"></div>
+          </div>
+        </div>
+
+        <!-- Resolution Choices -->
+        <div class="space-y-2 pt-1">
+          <button type="button" onclick="resolveConflictMerge()" class="w-full p-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-left transition flex items-center justify-between gap-3 shadow-sm">
+            <div>
+              <div class="font-bold text-xs text-emerald-400">Smart Merge Both (Recommended)</div>
+              <div class="text-[11px] text-slate-300">Combines unique transactions, categories, accounts &amp; rules from both devices without losing entries.</div>
+            </div>
+            <i data-lucide="git-merge" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+          </button>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" onclick="resolveConflictKeepLocal()" class="p-3 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 text-left transition">
+              <div class="font-bold text-xs">Keep This Device &rarr; Cloud</div>
+              <div class="text-[10px] text-emerald-800 mt-0.5">Overwrite cloud with this device's ledger</div>
+            </button>
+            <button type="button" onclick="resolveConflictUseCloud()" class="p-3 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-950 text-left transition">
+              <div class="font-bold text-xs">Use Cloud &rarr; This Device</div>
+              <div class="text-[10px] text-sky-800 mt-0.5">Replace local data with the cloud snapshot</div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2">
+    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toastMsg">Saved!</span>
+  </div>
+
+    <script src="storage.js"></script>
+  <script src="ai.js"></script>
+  <script src="analytics.js"></script>
+  <script src="transactions.js"></script>
+  <script src="scanner.js"></script>
+  <script src="supabase.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
