@@ -1,0 +1,27 @@
+body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+.custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+@keyframes scanLine {
+  0% { top: 0%; }
+  50% { top: 96%; }
+  100% { top: 0%; }
+}
+.scanner-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #10b981, transparent);
+  box-shadow: 0 0 12px #10b981;
+  animation: scanLine 2.2s infinite ease-in-out;
+}
+body.privacy-masked .sensitive-val {
+  filter: blur(7px);
+  user-select: none;
+  transition: filter 0.18s ease;
+}
+body.privacy-masked .sensitive-val:hover {
+  filter: blur(2px);
+}
