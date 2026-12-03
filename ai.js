@@ -48,6 +48,16 @@ function clearStoredApiKey() {
 }
 
 
+// Best-effort PII redaction before any ledger text leaves the browser for
+// Gemini. Falls back to the raw text if the crypto module isn't available
+// for any reason, so the AI advisor still works either way.
+function scrubForAI(text) {
+  if (window.VitiCrypto && typeof window.VitiCrypto.scrubSensitiveTextForAI === 'function') {
+    return window.VitiCrypto.scrubSensitiveTextForAI(text);
+  }
+  return text;
+}
+
 // --- VITIAI FINANCIAL ADVISOR ---
 function buildFinancialDigestForAI() {
   const selectedPeriod = document.getElementById('monthFilter')?.value || getCurrentMonthISO(0);
@@ -86,7 +96,7 @@ function buildFinancialDigestForAI() {
   // Top merchants / descriptions
   const merchantMap = {};
   expenses.forEach(t => {
-    const key = t.desc.trim();
+    const key = scrubForAI(t.desc.trim());
     if (!merchantMap[key]) merchantMap[key] = { count: 0, total_fjd: 0, category: t.category };
     merchantMap[key].count += 1;
     merchantMap[key].total_fjd = Number((merchantMap[key].total_fjd + t.amount).toFixed(2));
@@ -461,7 +471,7 @@ async function suggestCategoriesWithGemini(items) {
   const allowedList = CATEGORIES.join(', ');
   const payloadItems = items.map((it, i) => ({
     idx: i,
-    desc: it.desc,
+    desc: scrubForAI(it.desc),
     type: it.type || 'expense',
     amount: Number(it.amount) || 0,
     channel: it.channel || ''

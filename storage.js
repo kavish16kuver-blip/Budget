@@ -300,8 +300,7 @@ function saveState() {
 function exportCSV() {
   const headers = ['Date', 'Description', 'Category', 'Channel', 'Type', 'Amount_FJD'];
   const rows = transactions.map(t => [t.date, `"${t.desc.replace(/"/g, '""')}"`, `"${t.category}"`, t.channel, t.type, t.amount]);
-  const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('
-');
+  const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
   downloadFile(csv, `VitiLedger_Expenses_${new Date().getFullYear()}.csv`, 'text/csv');
 }
 

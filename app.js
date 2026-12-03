@@ -117,6 +117,7 @@ async function handleVaultPasscodeSubmit(event) {
 
   const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
   const wasAlreadyUnlocked = window.VitiCrypto.isUnlocked();
+  const remoteEnvelope = (typeof pendingLockedRemoteEnvelope !== 'undefined') ? pendingLockedRemoteEnvelope : null;
 
   try {
     if (hasVault && !wasAlreadyUnlocked) {
@@ -136,8 +137,30 @@ async function handleVaultPasscodeSubmit(event) {
       if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
         await pullCloudStateToLocal('startup');
       }
+    } else if (!hasVault && !wasAlreadyUnlocked && remoteEnvelope) {
+      // First unlock on THIS device, but Supabase already holds an encrypted
+      // snapshot from another device. Adopt that envelope's salt/iterations
+      // instead of minting a new one, so the same passcode re-derives the
+      // SAME key the other device used — then mirror it into a local vault
+      // here so this device has its own copy from now on.
+      await window.VitiCrypto.unlockWithPasscode(pass, remoteEnvelope.saltB64, remoteEnvelope.iterations);
+      const decrypted = await window.VitiCrypto.decryptPayload(remoteEnvelope);
+      applyPlaintextStateSnapshot(decrypted);
+      await persistEncryptedVaultSnapshot();
+      purgePlaintextStorageKeys();
+      if (typeof pendingLockedRemoteEnvelope !== 'undefined') pendingLockedRemoteEnvelope = null;
+      document.getElementById('vaultModal')?.classList.add('hidden');
+      if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
+      updateVaultBadgeUI();
+      if (typeof populateCategoryDropdowns === 'function') populateCategoryDropdowns();
+      if (typeof populateMonthFilterDropdown === 'function') populateMonthFilterDropdown();
+      if (typeof renderAll === 'function') renderAll();
+      showToast('Vault unlocked with this device & synced from the cloud');
+      if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
+        await pullCloudStateToLocal('startup');
+      }
     } else {
-      // Enable vault for the first time OR re-key an already unlocked vault
+      // Enable vault for the first time (nothing encrypted anywhere yet) OR re-key an already unlocked vault
       await window.VitiCrypto.unlockWithPasscode(pass);
       await persistEncryptedVaultSnapshot();
       document.getElementById('vaultModal')?.classList.add('hidden');

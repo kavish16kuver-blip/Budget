@@ -10,6 +10,7 @@ let isApplyingRemoteSync = false;
 let isSyncPushInFlight = false;
 let cloudPushTimer = null;
 let pendingConflictState = null; // { remotePayload, remoteUpdatedAt, reason }
+let pendingLockedRemoteEnvelope = null; // raw encrypted envelope seen while this device has no local vault yet
 
 let lastSyncedTimestamp = localStorage.getItem('vl_last_cloud_sync') || null;
 let lastSyncedUserId = localStorage.getItem('vl_last_cloud_user_id') || null;
@@ -678,6 +679,7 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
 async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, triggerSource = 'pull') {
   const unwrapped = await unwrapIncomingCloudPayload(rawRemotePayload);
   if (unwrapped.status === 'locked') {
+    pendingLockedRemoteEnvelope = rawRemotePayload;
     setSyncIndicatorState('vault_locked', 'Cloud ledger is AES-256 encrypted. Unlock your vault to sync.');
     if (typeof openVaultModal === 'function') openVaultModal(true);
     return;
@@ -994,6 +996,9 @@ async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
       if (currentRemote && currentRemote.payload) {
         const unwrapped = await unwrapIncomingCloudPayload(currentRemote.payload);
         if (unwrapped.status === 'locked' || unwrapped.status === 'wrong_key') {
+          if (unwrapped.status === 'locked') {
+            pendingLockedRemoteEnvelope = currentRemote.payload;
+          }
           setSyncIndicatorState('vault_locked', 'Cloud row is encrypted; unlock vault with matching passcode.');
           if (typeof openVaultModal === 'function') openVaultModal(true);
           return;
