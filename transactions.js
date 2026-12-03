@@ -6,7 +6,7 @@
 const CHANNELS = ['M-PAiSA', 'BSP Card', 'ANZ', 'Westpac', 'MyCash', 'Cash'];
 
 function startInlineEdit(id) {
-  editingTxId = id;
+  editingTxId = String(id);
   renderTransactionsTable();
 }
 
@@ -16,14 +16,14 @@ function cancelInlineEdit() {
 }
 
 function saveInlineEdit(id) {
-  const txIndex = transactions.findIndex(t => t.id === id);
+  const txIndex = transactions.findIndex(t => String(t.id) === String(id));
   if (txIndex === -1) return;
 
-  const dateVal = document.getElementById(`edit-date-${id}`)?.value;
-  const descVal = document.getElementById(`edit-desc-${id}`)?.value.trim();
-  const catVal = document.getElementById(`edit-cat-${id}`)?.value;
-  const chanVal = document.getElementById(`edit-chan-${id}`)?.value;
-  const amtVal = parseFloat(document.getElementById(`edit-amt-${id}`)?.value);
+  const dateVal = document.getElementById(`edit-date-${encodeURIComponent(String(id))}`)?.value;
+  const descVal = document.getElementById(`edit-desc-${encodeURIComponent(String(id))}`)?.value.trim();
+  const catVal = document.getElementById(`edit-cat-${encodeURIComponent(String(id))}`)?.value;
+  const chanVal = document.getElementById(`edit-chan-${encodeURIComponent(String(id))}`)?.value;
+  const amtVal = parseFloat(document.getElementById(`edit-amt-${encodeURIComponent(String(id))}`)?.value);
 
   if (!dateVal) {
     showToast('Please enter a valid date');
@@ -81,32 +81,32 @@ function renderTransactionsTable() {
 
   const tbody = document.getElementById('full-tx-body');
   tbody.innerHTML = list.map(t => {
-    if (editingTxId === t.id) {
+    if (String(editingTxId) === String(t.id)) {
       const safeDesc = escapeHtmlText(t.desc);
       const channelOptions = CHANNELS.includes(t.channel) ? CHANNELS : [t.channel, ...CHANNELS];
       return `
-        <tr class="bg-emerald-50/60 transition" onkeydown="handleInlineEditKeydown(event, ${t.id})">
+        <tr class="bg-emerald-50/60 transition" onkeydown="handleInlineEditKeydown(event, ${escapeHtmlText(JSON.stringify(String(t.id)))})">
           <td class="px-3 py-2.5 whitespace-nowrap">
-            <input id="edit-date-${t.id}" type="date" value="${t.date}" class="px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <input id="edit-date-${encodeURIComponent(String(t.id))}" type="date" value="${t.date}" class="px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
           </td>
           <td class="px-3 py-2.5">
-            <input id="edit-desc-${t.id}" type="text" value="${safeDesc}" class="w-full min-w-[160px] px-2.5 py-1 text-xs border border-emerald-300 rounded-lg bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <input id="edit-desc-${encodeURIComponent(String(t.id))}" type="text" value="${safeDesc}" class="w-full min-w-[160px] px-2.5 py-1 text-xs border border-emerald-300 rounded-lg bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
           </td>
           <td class="px-3 py-2.5">
-            <select id="edit-cat-${t.id}" class="px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <select id="edit-cat-${encodeURIComponent(String(t.id))}" class="px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
               ${CATEGORIES.map(c => `<option value="${escapeHtmlText(c)}" ${c === t.category ? 'selected' : ''}>${escapeHtmlText(c)}</option>`).join('')}
             </select>
           </td>
           <td class="px-3 py-2.5">
-            <select id="edit-chan-${t.id}" class="px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <select id="edit-chan-${encodeURIComponent(String(t.id))}" class="px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
               ${channelOptions.map(ch => `<option value="${escapeHtmlText(ch)}" ${ch === t.channel ? 'selected' : ''}>${escapeHtmlText(ch)}</option>`).join('')}
             </select>
           </td>
           <td class="px-3 py-2.5 text-right whitespace-nowrap">
-            <input id="edit-amt-${t.id}" type="number" step="0.01" min="0.01" value="${Number(t.amount).toFixed(2)}" class="w-24 px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-right font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <input id="edit-amt-${encodeURIComponent(String(t.id))}" type="number" step="0.01" min="0.01" value="${Number(t.amount).toFixed(2)}" class="w-24 px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-right font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
           </td>
           <td class="px-3 py-2.5 text-center whitespace-nowrap space-x-1.5">
-            <button onclick="saveInlineEdit(${t.id})" class="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1" title="Save (Enter)">
+            <button onclick="saveInlineEdit(${escapeHtmlText(JSON.stringify(String(t.id)))})" class="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1" title="Save (Enter)">
               <i data-lucide="check" class="w-3.5 h-3.5"></i> Save
             </button>
             <button type="button" onclick="cancelInlineEdit()" aria-label="Cancel editing ${safeDesc}" class="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-medium transition inline-flex items-center gap-1" title="Cancel (Esc)">
@@ -127,13 +127,13 @@ function renderTransactionsTable() {
           ${t.type === 'income' ? '+' : '-'}${formatFJD(t.amount)}
         </td>
         <td class="px-4 py-3 text-center whitespace-nowrap space-x-2">
-          <button type="button" onclick="startInlineEdit(${t.id})" aria-label="Edit transaction ${escapeHtmlText(t.desc)}" class="text-slate-400 hover:text-sky-600 transition" title="Edit Inline">
+          <button type="button" onclick="startInlineEdit(${escapeHtmlText(JSON.stringify(String(t.id)))})" aria-label="Edit transaction ${escapeHtmlText(t.desc)}" class="text-slate-400 hover:text-sky-600 transition" title="Edit Inline">
             <i data-lucide="pencil" class="w-4 h-4 inline"></i>
           </button>
-          <button type="button" onclick="openSplitModal(${t.id})" aria-label="Split transaction ${escapeHtmlText(t.desc)}" class="text-slate-400 hover:text-emerald-600 transition" title="Split Transaction">
+          <button type="button" onclick="openSplitModal(${escapeHtmlText(JSON.stringify(String(t.id)))})" aria-label="Split transaction ${escapeHtmlText(t.desc)}" class="text-slate-400 hover:text-emerald-600 transition" title="Split Transaction">
             <i data-lucide="git-branch" class="w-4 h-4 inline"></i>
           </button>
-          <button type="button" onclick="deleteTransaction(${t.id})" aria-label="Delete transaction ${escapeHtmlText(t.desc)}" class="text-slate-400 hover:text-rose-600 transition" title="Delete">
+          <button type="button" onclick="deleteTransaction(${escapeHtmlText(JSON.stringify(String(t.id)))})" aria-label="Delete transaction ${escapeHtmlText(t.desc)}" class="text-slate-400 hover:text-rose-600 transition" title="Delete">
             <i data-lucide="trash-2" class="w-4 h-4 inline"></i>
           </button>
         </td>
@@ -143,16 +143,42 @@ function renderTransactionsTable() {
   lucide.createIcons();
 }
 
+function recordTransactionTombstone(tx, deletedAtIso = new Date().toISOString()) {
+  if (!tx || tx.id === undefined || tx.id === null) return;
+  const compKey = `${tx.date}|${Number(tx.amount || 0).toFixed(2)}|${tx.type || 'expense'}|${String(tx.desc || '').trim().toLowerCase()}`;
+  const existingIdx = deletedTransactions.findIndex(d => d && d.id === tx.id);
+  const entry = {
+    id: tx.id,
+    deletedAt: deletedAtIso,
+    compositeKey: compKey
+  };
+  if (existingIdx >= 0) {
+    const prevMs = Date.parse(deletedTransactions[existingIdx].deletedAt || '') || 0;
+    const nextMs = Date.parse(deletedAtIso) || 0;
+    if (nextMs >= prevMs) {
+      deletedTransactions[existingIdx] = entry;
+    }
+  } else {
+    deletedTransactions.push(entry);
+  }
+}
+
 function deleteTransaction(id) {
   const prevTransactions = [...transactions];
-  const nextTransactions = transactions.filter(t => t.id !== id);
+  const prevDeleted = deletedTransactions.map(d => ({ ...d }));
+  const targetTx = transactions.find(t => String(t.id) === String(id));
+  const nextTransactions = transactions.filter(t => String(t.id) !== String(id));
+  if (targetTx) {
+    recordTransactionTombstone(targetTx, new Date().toISOString());
+  }
   transactions = nextTransactions;
   if (!saveState()) {
     transactions = prevTransactions;
+    deletedTransactions = prevDeleted;
     renderTransactionsTable();
     return;
   }
-  if (editingTxId === id) editingTxId = null;
+  if (String(editingTxId) === String(id)) editingTxId = null;
   renderAll();
   showToast('Transaction deleted');
 }
@@ -261,6 +287,7 @@ function handleManualTxSubmit(e) {
   });
   if (!saveState()) {
     transactions = prevTransactions;
+    deletedTransactions = prevDeleted;
     renderAll();
     return;
   }
@@ -274,7 +301,7 @@ function handleManualTxSubmit(e) {
 
 // --- SPLIT TRANSACTION ITEMIZER ---
 function openSplitModal(id) {
-  const tx = transactions.find(t => t.id === id);
+  const tx = transactions.find(t => String(t.id) === String(id));
   if (!tx) return;
   splittingTxId = id;
   document.getElementById('splitOriginalInfo').textContent = `${tx.desc} — Total: ${formatFJD(tx.amount)}`;
@@ -319,7 +346,7 @@ function renderSplitRows(targetAmount) {
 }
 
 function confirmSplitTransaction() {
-  const orig = transactions.find(t => t.id === splittingTxId);
+  const orig = transactions.find(t => String(t.id) === String(splittingTxId));
   if (!orig) return;
   const sum = draftSplitLines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
   if (Math.abs(sum - orig.amount) > 0.02) {
@@ -327,7 +354,9 @@ function confirmSplitTransaction() {
     return;
   }
   const prevTransactions = [...transactions];
-  transactions = transactions.filter(t => t.id !== splittingTxId);
+  const prevDeleted = deletedTransactions.map(d => ({ ...d }));
+  recordTransactionTombstone(orig, new Date().toISOString());
+  transactions = transactions.filter(t => String(t.id) !== String(splittingTxId));
   draftSplitLines.forEach((l, i) => {
     if (l.amount > 0) {
       transactions.unshift({
