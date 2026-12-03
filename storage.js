@@ -124,11 +124,105 @@ let extractedPdfText = '';
 let categoryChartInstance = null;
 let cashflowChartInstance = null;
 
+let deletedTransactions = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem('vl_deleted_transactions') || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch (e) {
+    return [];
+  }
+})();
+let dataVersion = Number(localStorage.getItem('vl_data_version') || '1') || 1;
+
 let activeTab = 'dashboard';
 let privacyMasked = localStorage.getItem('vl_privacy_masked') === 'true';
-
-
 let lastSaveFailed = false;
+
+// --- ZERO-KNOWLEDGE VAULT SNAPSHOT & PLAINTEXT PURGE HELPERS ---
+const VAULT_STORAGE_KEY = 'vl_encrypted_vault_v1';
+const PLAINTEXT_STATE_KEYS = [
+  'vl_categories',
+  'vl_transactions',
+  'vl_budgets',
+  'vl_accounts',
+  'vl_rules',
+  'vl_deleted_transactions',
+  'vl_last_synced_tx_baseline'
+];
+
+function getPlaintextStateSnapshot() {
+  return {
+    app: 'VitiLedger',
+    version: 33,
+    dataVersion: Number(dataVersion) || 1,
+    payCycleMode,
+    categories: CATEGORIES,
+    transactions,
+    budgets,
+    accounts,
+    categoryRules,
+    deletedTransactions
+  };
+}
+
+function applyPlaintextStateSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return false;
+  if (Array.isArray(snap.categories) && snap.categories.length > 0) {
+    CATEGORIES = snap.categories.filter(c => typeof c === 'string' && c.trim());
+  }
+  if (Array.isArray(snap.transactions)) {
+    transactions = snap.transactions;
+  }
+  if (snap.budgets && typeof snap.budgets === 'object' && !Array.isArray(snap.budgets)) {
+    budgets = snap.budgets;
+  }
+  if (Array.isArray(snap.accounts)) {
+    accounts = snap.accounts;
+  }
+  if (Array.isArray(snap.categoryRules)) {
+    categoryRules = snap.categoryRules;
+  }
+  if (Array.isArray(snap.deletedTransactions)) {
+    deletedTransactions = snap.deletedTransactions;
+  }
+  if (typeof snap.dataVersion === 'number' && snap.dataVersion > 0) {
+    dataVersion = snap.dataVersion;
+  }
+  if (snap.payCycleMode === 'fortnightly' || snap.payCycleMode === 'monthly') {
+    payCycleMode = snap.payCycleMode;
+    localStorage.setItem('vl_paycycle', payCycleMode);
+    const cycleEl = document.getElementById('payCycleMode');
+    if (cycleEl) cycleEl.value = payCycleMode;
+  }
+  return true;
+}
+
+function purgePlaintextStorageKeys() {
+  PLAINTEXT_STATE_KEYS.forEach(k => localStorage.removeItem(k));
+  if (typeof lastSyncedBaselineTxMap !== 'undefined' && lastSyncedBaselineTxMap instanceof Map) {
+    lastSyncedBaselineTxMap = new Map();
+  }
+}
+
+function hasEncryptedLocalVault() {
+  try {
+    const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Boolean(window.VitiCrypto && window.VitiCrypto.isEncryptedEnvelope(parsed));
+  } catch (e) {
+    return false;
+  }
+}
+
+async function persistEncryptedVaultSnapshot() {
+  if (!window.VitiCrypto || !window.VitiCrypto.isUnlocked()) return false;
+  const envelope = await window.VitiCrypto.encryptPayload(getPlaintextStateSnapshot());
+  localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(envelope));
+  purgePlaintextStorageKeys();
+  localStorage.setItem('vl_data_version', String(dataVersion));
+  return true;
+}
 
 function updateSaveStatusBanner(failed) {
   lastSaveFailed = Boolean(failed);
@@ -143,11 +237,50 @@ function updateSaveStatusBanner(failed) {
 
 function saveState() {
   try {
+    if (!isApplyingRemoteSync) {
+      dataVersion = (Number(dataVersion) || 0) + 1;
+    }
+    const cutoffMs = Date.now() - (90 * 24 * 60 * 60 * 1000);
+    if (Array.isArray(deletedTransactions)) {
+      deletedTransactions = deletedTransactions.filter(d => {
+        if (!d || (d.id === undefined && !d.compositeKey)) return false;
+        const ms = Date.parse(d.deletedAt || '');
+        return !Number.isFinite(ms) || ms >= cutoffMs;
+      });
+    }
+
+    // Zero-Knowledge Vault Mode: encrypt locally with AES-256-GCM & purge plaintext keys
+    if (window.VitiCrypto && window.VitiCrypto.isUnlocked()) {
+      persistEncryptedVaultSnapshot()
+        .then(() => {
+          updateSaveStatusBanner(false);
+          if (!isApplyingRemoteSync) {
+            markLocalStateDirty();
+            scheduleCloudPush();
+          }
+        })
+        .catch(err => {
+          console.error('Encrypted vault save failed:', err);
+          updateSaveStatusBanner(true);
+          showToast("Vault encryption save failed — export a backup immediately.");
+        });
+      return true;
+    }
+
+    // Standard Plaintext Local Mode (only when vault is not enabled)
+    if (hasEncryptedLocalVault()) {
+      // Guard against overwriting an existing locked vault with blank default arrays
+      updateSaveStatusBanner(false);
+      return false;
+    }
+
     localStorage.setItem('vl_categories', JSON.stringify(CATEGORIES));
     localStorage.setItem('vl_transactions', JSON.stringify(transactions));
     localStorage.setItem('vl_budgets', JSON.stringify(budgets));
     localStorage.setItem('vl_accounts', JSON.stringify(accounts));
     localStorage.setItem('vl_rules', JSON.stringify(categoryRules));
+    localStorage.setItem('vl_deleted_transactions', JSON.stringify(deletedTransactions));
+    localStorage.setItem('vl_data_version', String(dataVersion));
     updateSaveStatusBanner(false);
     if (!isApplyingRemoteSync) {
       markLocalStateDirty();
@@ -167,21 +300,24 @@ function saveState() {
 function exportCSV() {
   const headers = ['Date', 'Description', 'Category', 'Channel', 'Type', 'Amount_FJD'];
   const rows = transactions.map(t => [t.date, `"${t.desc.replace(/"/g, '""')}"`, `"${t.category}"`, t.channel, t.type, t.amount]);
-  const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+  const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('
+');
   downloadFile(csv, `VitiLedger_Expenses_${new Date().getFullYear()}.csv`, 'text/csv');
 }
 
 function exportData() {
   const payload = {
     app: 'VitiLedger',
-    version: 29,
+    version: 33,
+    dataVersion,
     exportedAt: new Date().toISOString(),
     payCycleMode,
     categories: CATEGORIES,
     transactions,
     budgets,
     accounts,
-    categoryRules
+    categoryRules,
+    deletedTransactions
   };
   const dateTag = getTodayISO();
   downloadFile(JSON.stringify(payload, null, 2), `VitiLedger_Backup_${dateTag}.json`, 'application/json');
@@ -223,10 +359,15 @@ function handleRestoreBackupFile(event) {
       const accCount = hasAccounts ? parsed.accounts.length : accounts.length;
       const exportedLabel = parsed.exportedAt ? ` (exported ${parsed.exportedAt.slice(0, 10)})` : '';
       const confirmed = confirm(
-        `Restore backup from "${file.name}"${exportedLabel}?\n\n` +
-        `This will replace current browser data with:\n` +
-        `• ${txCount} transactions\n` +
-        `• ${accCount} accounts\n` +
+        `Restore backup from "${file.name}"${exportedLabel}?
+
+` +
+        `This will replace current browser data with:
+` +
+        `• ${txCount} transactions
+` +
+        `• ${accCount} accounts
+` +
         `• ${hasCategories ? parsed.categories.length : CATEGORIES.length} categories & budgets`
       );
       if (!confirmed) return;
@@ -245,7 +386,6 @@ function handleRestoreBackupFile(event) {
           amount: Number(t.amount) || 0,
           type: t.type === 'income' ? 'income' : 'expense'
         }));
-        // Ensure any categories referenced in restored transactions exist in CATEGORIES
         transactions.forEach(t => {
           if (t.category && !CATEGORIES.includes(t.category)) {
             CATEGORIES.push(t.category);
@@ -280,6 +420,19 @@ function handleRestoreBackupFile(event) {
             keyword: String(r.keyword).trim().toLowerCase(),
             category: String(r.category)
           }));
+      }
+
+      if (Array.isArray(parsed.deletedTransactions)) {
+        deletedTransactions = parsed.deletedTransactions
+          .filter(d => d && d.id !== undefined && d.id !== null)
+          .map(d => ({
+            id: d.id,
+            deletedAt: d.deletedAt || new Date().toISOString(),
+            compositeKey: d.compositeKey || null
+          }));
+      }
+      if (typeof parsed.dataVersion === 'number' && parsed.dataVersion > 0) {
+        dataVersion = parsed.dataVersion;
       }
 
       if (parsed.payCycleMode === 'fortnightly' || parsed.payCycleMode === 'monthly') {

@@ -2,7 +2,7 @@
 // supabase.js — Authentication and synchronisation
 // ==========================================
 
-// --- SUPABASE REALTIME CROSS-DEVICE SYNC ENGINE (WITH RECENCY & CONFLICT GUARD) ---
+// --- SUPABASE REALTIME CROSS-DEVICE SYNC ENGINE (WITH RECENCY, CONFLICT GUARD & E2EE VAULT) ---
 let supabaseClient = null;
 let supabaseUser = null;
 let supabaseRealtimeChannel = null;
@@ -13,8 +13,10 @@ let pendingConflictState = null; // { remotePayload, remoteUpdatedAt, reason }
 
 let lastSyncedTimestamp = localStorage.getItem('vl_last_cloud_sync') || null;
 let lastSyncedUserId = localStorage.getItem('vl_last_cloud_user_id') || null;
+let lastSyncedVersion = Number(localStorage.getItem('vl_last_cloud_version') || '0') || 0;
 let localDirtySince = localStorage.getItem('vl_local_dirty_since') || null;
 let localLastModifiedAt = localStorage.getItem('vl_local_modified_at') || null;
+let syncPushQueuePromise = Promise.resolve();
 let lastSyncedBaselineTxMap = (() => {
   try {
     const raw = localStorage.getItem('vl_last_synced_tx_baseline');
@@ -24,6 +26,32 @@ let lastSyncedBaselineTxMap = (() => {
     return new Map();
   }
 })();
+
+// --- ZERO-KNOWLEDGE CLOUD ENVELOPE WRAPPERS ---
+async function prepareOutgoingCloudPayload(plainPayload) {
+  if (window.VitiCrypto && window.VitiCrypto.isUnlocked()) {
+    return await window.VitiCrypto.encryptPayload(plainPayload);
+  }
+  return plainPayload;
+}
+
+async function unwrapIncomingCloudPayload(rawRemotePayload) {
+  if (!rawRemotePayload || typeof rawRemotePayload !== 'object') {
+    return { status: 'empty', payload: null };
+  }
+  if (window.VitiCrypto && window.VitiCrypto.isEncryptedEnvelope(rawRemotePayload)) {
+    if (!window.VitiCrypto.isUnlocked()) {
+      return { status: 'locked', envelope: rawRemotePayload };
+    }
+    try {
+      const decrypted = await window.VitiCrypto.decryptPayload(rawRemotePayload);
+      return { status: 'ok', payload: decrypted };
+    } catch (err) {
+      return { status: 'wrong_key', error: err, envelope: rawRemotePayload };
+    }
+  }
+  return { status: 'ok', payload: rawRemotePayload };
+}
 
 function saveSyncedBaselineSnapshot(txList = transactions) {
   try {
@@ -38,7 +66,9 @@ function saveSyncedBaselineSnapshot(txList = transactions) {
       updatedAt: t.updatedAt || null
     }));
     lastSyncedBaselineTxMap = new Map(slim.map(t => [t.id, t]));
-    localStorage.setItem('vl_last_synced_tx_baseline', JSON.stringify(slim));
+    if (!(window.VitiCrypto && window.VitiCrypto.isUnlocked())) {
+      localStorage.setItem('vl_last_synced_tx_baseline', JSON.stringify(slim));
+    }
   } catch (e) {
     // Ignore quota edge cases for optional baseline cache
   }
@@ -54,7 +84,7 @@ function markLocalStateDirty() {
   }
 }
 
-function clearLocalDirtyFlag(syncedIso, userId = null) {
+function clearLocalDirtyFlag(syncedIso, userId = null, syncedVersion = null) {
   localDirtySince = null;
   localStorage.removeItem('vl_local_dirty_since');
   if (syncedIso) {
@@ -64,6 +94,13 @@ function clearLocalDirtyFlag(syncedIso, userId = null) {
   if (userId) {
     lastSyncedUserId = userId;
     localStorage.setItem('vl_last_cloud_user_id', userId);
+  }
+  if (typeof syncedVersion === 'number' && syncedVersion > 0) {
+    lastSyncedVersion = Math.max(lastSyncedVersion, syncedVersion);
+    localStorage.setItem('vl_last_cloud_version', String(lastSyncedVersion));
+  } else if (typeof dataVersion === 'number' && dataVersion > 0) {
+    lastSyncedVersion = Math.max(lastSyncedVersion, dataVersion);
+    localStorage.setItem('vl_last_cloud_version', String(lastSyncedVersion));
   }
   saveSyncedBaselineSnapshot(transactions);
 }
@@ -75,7 +112,10 @@ function parseIsoMs(isoStr) {
 }
 
 function hasSubstantialLocalData() {
-  // Check actual non-empty content rather than mere key existence
+  if (typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault()) {
+    return true;
+  }
+
   const rawTx = localStorage.getItem('vl_transactions');
   if (rawTx !== null) {
     try {
@@ -135,7 +175,8 @@ function computePayloadFingerprint(p) {
     transactions: p.transactions || [],
     budgets: p.budgets || {},
     accounts: p.accounts || [],
-    categoryRules: p.categoryRules || []
+    categoryRules: p.categoryRules || [],
+    deletedTransactions: p.deletedTransactions || []
   });
 }
 
@@ -191,6 +232,7 @@ function setSyncIndicatorState(state, detailText = '') {
     syncing: 'bg-sky-400 animate-pulse',
     synced: 'bg-emerald-400',
     conflict: 'bg-amber-500 animate-ping',
+    vault_locked: 'bg-amber-500',
     error: 'bg-rose-500'
   };
   const shortLabelMap = {
@@ -199,6 +241,7 @@ function setSyncIndicatorState(state, detailText = '') {
     syncing: 'Syncing...',
     synced: 'Synced Live',
     conflict: 'Conflict!',
+    vault_locked: 'Unlock Vault',
     error: 'Sync Error'
   };
   const sidebarLabelMap = {
@@ -207,6 +250,7 @@ function setSyncIndicatorState(state, detailText = '') {
     syncing: 'Cloud: Syncing...',
     synced: 'Cloud: Live Sync',
     conflict: 'Cloud: Conflict!',
+    vault_locked: 'Cloud: Vault Locked',
     error: 'Cloud: Sync Error'
   };
 
@@ -230,7 +274,11 @@ function setSyncIndicatorState(state, detailText = '') {
   const syncNowBtn = document.getElementById('manualSyncNowBtn');
 
   if (modalHeadline && modalSubtext) {
-    if (state === 'conflict') {
+    if (state === 'vault_locked') {
+      modalHeadline.textContent = 'Encrypted Cloud Snapshot — Unlock Vault';
+      modalSubtext.textContent = detailText || 'Enter your AES-256 vault passcode to decrypt and sync cloud data.';
+      if (syncNowBtn) syncNowBtn.classList.remove('hidden');
+    } else if (state === 'conflict') {
       modalHeadline.textContent = 'Sync Paused — Unresolved Conflict';
       modalSubtext.textContent = detailText || 'Local and cloud ledgers differ. Click Sync Now to resolve.';
       if (syncNowBtn) syncNowBtn.classList.remove('hidden');
@@ -319,7 +367,7 @@ function deferSyncConflict() {
 async function resolveConflictKeepLocal() {
   pendingConflictState = null;
   closeSyncConflictModal();
-  await pushLocalStateToCloud(true);
+  await pushLocalStateToCloud(true, true);
 }
 
 function resolveConflictUseCloud() {
@@ -331,7 +379,7 @@ function resolveConflictUseCloud() {
   pendingConflictState = null;
   closeSyncConflictModal();
   applyCloudPayloadLocally(remotePayload);
-  clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id);
+  clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id, Number(remotePayload?.dataVersion || 0) || null);
   setSyncIndicatorState('synced');
   showToast(`Loaded cloud snapshot (${transactions.length} transactions)`);
 }
@@ -371,7 +419,6 @@ function reconcileSameIdTransactions(localTx, remoteTx, localFallbackMs, remoteF
     return String(localTx[f] ?? '') !== String(remoteTx[f] ?? '');
   });
 
-  // Exact match on all fields — no conflict
   if (diffFields.length === 0) {
     const bestTs = Math.max(parseIsoMs(localTx.updatedAt), parseIsoMs(remoteTx.updatedAt));
     return {
@@ -387,12 +434,6 @@ function reconcileSameIdTransactions(localTx, remoteTx, localFallbackMs, remoteF
   const olderTx = localIsNewer ? remoteTx : localTx;
   const winnerTs = Math.max(localTxMs, remoteTxMs);
 
-  // Field-by-field merge:
-  // - If we have a clean last-synced baseline snapshot, take any field changed on ONLY one side,
-  //   and pick the newer side if both sides changed the exact same field.
-  // - Without a baseline snapshot, if both sides differ on multiple fields (e.g., phone edited category
-  //   while PC edited amount), preserve the newer side's edits while retaining non-conflicting secondary edits
-  //   when timestamps indicate distinct edits, and record an explicit reconciliation notice.
   const baseTx = lastSyncedBaselineTxMap && lastSyncedBaselineTxMap.get(localTx.id);
   if (baseTx) {
     const reconciled = { ...baseTx };
@@ -422,8 +463,6 @@ function reconcileSameIdTransactions(localTx, remoteTx, localFallbackMs, remoteF
     };
   }
 
-  // Fallback when no prior baseline exists for this ID:
-  // Pick newer version per timestamp, and if only 1 field differs, that newer edit wins cleanly.
   const mergedFallback = { ...newerTx };
   if (winnerTs > 0) mergedFallback.updatedAt = new Date(winnerTs).toISOString();
   return {
@@ -434,24 +473,94 @@ function reconcileSameIdTransactions(localTx, remoteTx, localFallbackMs, remoteF
   };
 }
 
+const TOMBSTONE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+
+function mergeTombstones(localTombs = [], remoteTombs = [], nowMs = Date.now()) {
+  const byId = new Map();
+  const byComp = new Map();
+
+  const ingest = (entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    const hasId = entry.id !== undefined && entry.id !== null;
+    const dMs = parseIsoMs(entry.deletedAt);
+    if (!hasId && !entry.compositeKey) return;
+    if (dMs > 0 && (nowMs - dMs) > TOMBSTONE_RETENTION_MS) return;
+
+    const normalized = {
+      id: hasId ? entry.id : null,
+      deletedAt: entry.deletedAt || new Date(dMs || nowMs).toISOString(),
+      compositeKey: entry.compositeKey || null
+    };
+
+    if (hasId) {
+      const idKey = String(entry.id);
+      const prev = byId.get(idKey);
+      const prevMs = prev ? parseIsoMs(prev.deletedAt) : 0;
+      if (!prev || dMs >= prevMs) {
+        byId.set(idKey, normalized);
+      }
+    }
+    if (normalized.compositeKey) {
+      const prevC = byComp.get(normalized.compositeKey);
+      const prevCMs = prevC ? parseIsoMs(prevC.deletedAt) : 0;
+      if (!prevC || dMs >= prevCMs) {
+        byComp.set(normalized.compositeKey, normalized);
+      }
+    }
+  };
+
+  (Array.isArray(remoteTombs) ? remoteTombs : []).forEach(ingest);
+  (Array.isArray(localTombs) ? localTombs : []).forEach(ingest);
+
+  const mergedList = Array.from(byId.values());
+  const knownIds = new Set(mergedList.filter(t => t.id !== null).map(t => String(t.id)));
+  byComp.forEach((val, key) => {
+    if (!val.id || !knownIds.has(String(val.id))) {
+      mergedList.push({ id: val.id || `comp_${key}`, deletedAt: val.deletedAt, compositeKey: key });
+    }
+  });
+
+  return { mergedList, byId, byComp };
+}
+
+function isTxSuppressedByTombstone(tx, tombById, tombByComp, fallbackMs) {
+  if (!tx || typeof tx !== 'object') return false;
+  const txMs = parseIsoMs(tx.updatedAt) || fallbackMs;
+  const compKey = `${tx.date}|${Number(tx.amount || 0).toFixed(2)}|${tx.type || 'expense'}|${String(tx.desc || '').trim().toLowerCase()}`;
+
+  const byIdTomb = (tx.id !== undefined && tx.id !== null) ? tombById.get(String(tx.id)) : null;
+  const byCompTomb = tombByComp.get(compKey);
+  const candidate = byIdTomb || byCompTomb;
+  if (!candidate) return false;
+
+  const tombMs = parseIsoMs(candidate.deletedAt);
+  if (tombMs > 0 && txMs > tombMs) {
+    return false;
+  }
+  return true;
+}
+
 function mergeLedgerPayloads(localP, remoteP, meta = {}) {
   const localFallbackMs = parseIsoMs(meta.localModifiedAt);
   const remoteFallbackMs = parseIsoMs(meta.remoteUpdatedAt);
 
-  // 1. Categories: union preserving order
+  const { mergedList: mergedTombstones, byId: tombById, byComp: tombByComp } = mergeTombstones(
+    localP.deletedTransactions,
+    remoteP.deletedTransactions
+  );
+
   const catSet = new Set([
     ...(Array.isArray(localP.categories) ? localP.categories : []),
     ...(Array.isArray(remoteP.categories) ? remoteP.categories : [])
   ]);
 
-  // 2. Transactions: index remote transactions by ID for true field-level reconciliation
   const localTxs = Array.isArray(localP.transactions) ? localP.transactions : [];
   const remoteTxs = Array.isArray(remoteP.transactions) ? remoteP.transactions : [];
 
   const remoteById = new Map();
   remoteTxs.forEach(tx => {
     if (tx && typeof tx === 'object' && tx.id !== undefined && tx.id !== null) {
-      remoteById.set(tx.id, tx);
+      remoteById.set(String(tx.id), tx);
     }
   });
 
@@ -460,19 +569,27 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
   const seenComposite = new Set();
   const stats = {
     fieldMergedCount: 0,
-    sameFieldResolvedCount: 0
+    sameFieldResolvedCount: 0,
+    tombstoneDeletedCount: 0
   };
 
   const makeCompositeKey = (tx) =>
     `${tx.date}|${Number(tx.amount || 0).toFixed(2)}|${tx.type || 'expense'}|${String(tx.desc || '').trim().toLowerCase()}`;
 
-  // Process local transactions first, reconciling against any matching remote ID
   localTxs.forEach(lTx => {
     if (!lTx || typeof lTx !== 'object') return;
     const hasId = lTx.id !== undefined && lTx.id !== null;
-    if (hasId && remoteById.has(lTx.id)) {
-      const rTx = remoteById.get(lTx.id);
-      consumedRemoteIds.add(lTx.id);
+    const lIdKey = hasId ? String(lTx.id) : null;
+    if (hasId && remoteById.has(lIdKey)) {
+      const rTx = remoteById.get(lIdKey);
+      consumedRemoteIds.add(lIdKey);
+      if (
+        isTxSuppressedByTombstone(lTx, tombById, tombByComp, localFallbackMs) ||
+        isTxSuppressedByTombstone(rTx, tombById, tombByComp, remoteFallbackMs)
+      ) {
+        stats.tombstoneDeletedCount++;
+        return;
+      }
       const res = reconcileSameIdTransactions(lTx, rTx, localFallbackMs, remoteFallbackMs);
       if (res.kind === 'three_way_field_merge') stats.fieldMergedCount++;
       else if (res.kind === 'same_field_timestamp') stats.sameFieldResolvedCount++;
@@ -481,6 +598,10 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
       mergedTxs.push(res.tx);
       if (res.tx.category) catSet.add(res.tx.category);
     } else {
+      if (isTxSuppressedByTombstone(lTx, tombById, tombByComp, localFallbackMs)) {
+        stats.tombstoneDeletedCount++;
+        return;
+      }
       const compKey = makeCompositeKey(lTx);
       if (seenComposite.has(compKey)) return;
       seenComposite.add(compKey);
@@ -489,11 +610,14 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
     }
   });
 
-  // Add remaining remote-only transactions
   remoteTxs.forEach(rTx => {
     if (!rTx || typeof rTx !== 'object') return;
     const hasId = rTx.id !== undefined && rTx.id !== null;
-    if (hasId && consumedRemoteIds.has(rTx.id)) return;
+    if (hasId && consumedRemoteIds.has(String(rTx.id))) return;
+    if (isTxSuppressedByTombstone(rTx, tombById, tombByComp, remoteFallbackMs)) {
+      stats.tombstoneDeletedCount++;
+      return;
+    }
     const compKey = makeCompositeKey(rTx);
     if (seenComposite.has(compKey)) return;
     seenComposite.add(compKey);
@@ -503,13 +627,11 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
 
   mergedTxs.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
-  // 3. Budgets: start with remote, overlay local
   const mergedBudgets = {
     ...(remoteP.budgets && typeof remoteP.budgets === 'object' ? remoteP.budgets : {}),
     ...(localP.budgets && typeof localP.budgets === 'object' ? localP.budgets : {})
   };
 
-  // 4. Accounts: match by lowercase name; keep local balance if present, add any cloud-only accounts
   const mergedAccounts = [];
   const seenAccNames = new Set();
   (Array.isArray(localP.accounts) ? localP.accounts : []).forEach(a => {
@@ -526,7 +648,6 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
     }
   });
 
-  // 5. Category rules: union by keyword (local rule wins on same keyword)
   const ruleMap = new Map();
   (Array.isArray(remoteP.categoryRules) ? remoteP.categoryRules : []).forEach(r => {
     if (r && r.keyword && r.category) ruleMap.set(String(r.keyword).trim().toLowerCase(), { keyword: String(r.keyword).trim().toLowerCase(), category: r.category });
@@ -535,30 +656,47 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
     if (r && r.keyword && r.category) ruleMap.set(String(r.keyword).trim().toLowerCase(), { keyword: String(r.keyword).trim().toLowerCase(), category: r.category });
   });
 
+  const nextVer = Math.max(Number(localP.dataVersion || 0), Number(remoteP.dataVersion || 0)) + 1;
   return {
     payload: {
       app: 'VitiLedger',
-      version: 32,
+      version: 33,
+      dataVersion: nextVer,
       payCycleMode: localP.payCycleMode || remoteP.payCycleMode || 'monthly',
       categories: Array.from(catSet),
       transactions: mergedTxs,
       budgets: mergedBudgets,
       accounts: mergedAccounts,
-      categoryRules: Array.from(ruleMap.values())
+      categoryRules: Array.from(ruleMap.values()),
+      deletedTransactions: mergedTombstones
     },
     stats
   };
 }
 
 // --- CORE RECENCY & CONFLICT EVALUATION ---
-async function evaluateAndApplyRemoteState(remotePayload, remoteUpdatedAt, triggerSource = 'pull') {
+async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, triggerSource = 'pull') {
+  const unwrapped = await unwrapIncomingCloudPayload(rawRemotePayload);
+  if (unwrapped.status === 'locked') {
+    setSyncIndicatorState('vault_locked', 'Cloud ledger is AES-256 encrypted. Unlock your vault to sync.');
+    if (typeof openVaultModal === 'function') openVaultModal(true);
+    return;
+  }
+  if (unwrapped.status === 'wrong_key') {
+    setSyncIndicatorState('error', 'Vault passcode does not match encrypted cloud snapshot.');
+    showToast('Wrong vault passcode for encrypted cloud data — unlock with matching passcode');
+    if (typeof openVaultModal === 'function') openVaultModal(true);
+    return;
+  }
+  if (unwrapped.status !== 'ok' || !unwrapped.payload) return;
+
+  const remotePayload = unwrapped.payload;
   const localPayload = buildSyncPayload();
   const localFp = computePayloadFingerprint(localPayload);
   const remoteFp = computePayloadFingerprint(remotePayload);
 
-  // Identical content — simply align sync metadata and clear dirty state
   if (localFp === remoteFp) {
-    clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id);
+    clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id, Number(remotePayload?.dataVersion || 0) || null);
     setSyncIndicatorState('synced');
     if (triggerSource === 'manual') {
       showToast('Already up to date with Supabase');
@@ -572,7 +710,6 @@ async function evaluateAndApplyRemoteState(remotePayload, remoteUpdatedAt, trigg
   const isSameUserPreviouslySynced = Boolean(lastSyncedUserId && supabaseUser && lastSyncedUserId === supabaseUser.id && lastSyncMs > 0);
   const hasUnsyncedLocalEdits = Boolean(localDirtySince);
 
-  // Case A: First time linking this device/user to Supabase, and local storage already has user data
   if (!isSameUserPreviouslySynced && hasSubstantialLocalData()) {
     openSyncConflictModal(
       remotePayload,
@@ -582,7 +719,6 @@ async function evaluateAndApplyRemoteState(remotePayload, remoteUpdatedAt, trigg
     return;
   }
 
-  // Case B: Both local has unsynced edits AND cloud has a newer copy than our last sync
   if (hasUnsyncedLocalEdits && remoteMs > lastSyncMs) {
     openSyncConflictModal(
       remotePayload,
@@ -592,16 +728,13 @@ async function evaluateAndApplyRemoteState(remotePayload, remoteUpdatedAt, trigg
     return;
   }
 
-  // Case C: Local has unsynced edits, and the cloud copy is OLDER or equal to our last sync -> keep local & push it up
   if (hasUnsyncedLocalEdits && remoteMs <= lastSyncMs) {
     await pushLocalStateToCloud(triggerSource === 'manual');
     return;
   }
 
-  // Case D: No unsynced local edits, check if cloud is actually newer than last sync / local modification
   const referenceLocalMs = Math.max(lastSyncMs, localModMs);
   if (referenceLocalMs > 0 && remoteMs > 0 && remoteMs < referenceLocalMs) {
-    // Cloud row is older than what this device already synced/saved
     if (triggerSource === 'manual') {
       openSyncConflictModal(
         remotePayload,
@@ -614,9 +747,8 @@ async function evaluateAndApplyRemoteState(remotePayload, remoteUpdatedAt, trigg
     return;
   }
 
-  // Safe to auto-apply: no unsynced local edits and cloud is newer (or fresh blank device)
   applyCloudPayloadLocally(remotePayload);
-  clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id);
+  clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id, Number(remotePayload?.dataVersion || 0) || null);
   setSyncIndicatorState('synced');
   if (triggerSource === 'realtime') {
     showToast('Live update received from other device');
@@ -647,12 +779,14 @@ async function clearSupabaseConfig() {
   localStorage.removeItem('vl_sb_anon_key');
   localStorage.removeItem('vl_last_cloud_sync');
   localStorage.removeItem('vl_last_cloud_user_id');
+  localStorage.removeItem('vl_last_cloud_version');
   localStorage.removeItem('vl_last_synced_tx_baseline');
   lastSyncedBaselineTxMap = new Map();
   supabaseClient = null;
   supabaseUser = null;
   lastSyncedTimestamp = null;
   lastSyncedUserId = null;
+  lastSyncedVersion = 0;
   pendingConflictState = null;
   const urlEl = document.getElementById('sbUrlInput');
   const keyEl = document.getElementById('sbAnonKeyInput');
@@ -758,13 +892,15 @@ async function signOutSupabase() {
 function buildSyncPayload() {
   return {
     app: 'VitiLedger',
-    version: 31,
+    version: 33,
+    dataVersion: Number(dataVersion) || 1,
     payCycleMode,
     categories: CATEGORIES,
     transactions,
     budgets,
     accounts,
-    categoryRules
+    categoryRules,
+    deletedTransactions
   };
 }
 
@@ -787,6 +923,12 @@ function applyCloudPayloadLocally(payload) {
     if (Array.isArray(payload.categoryRules)) {
       categoryRules = payload.categoryRules;
     }
+    if (Array.isArray(payload.deletedTransactions)) {
+      deletedTransactions = payload.deletedTransactions;
+    }
+    if (typeof payload.dataVersion === 'number' && payload.dataVersion > 0) {
+      dataVersion = Math.max(Number(dataVersion) || 0, payload.dataVersion);
+    }
     if (payload.payCycleMode === 'fortnightly' || payload.payCycleMode === 'monthly') {
       payCycleMode = payload.payCycleMode;
       localStorage.setItem('vl_paycycle', payCycleMode);
@@ -804,7 +946,10 @@ function applyCloudPayloadLocally(payload) {
 
 function scheduleCloudPush() {
   if (!supabaseClient || !supabaseUser) return;
-  // Do not overwrite cloud automatically while a conflict is awaiting user choice
+  if (typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault() && !(window.VitiCrypto && window.VitiCrypto.isUnlocked())) {
+    setSyncIndicatorState('vault_locked', 'Unlock vault before syncing changes to cloud.');
+    return;
+  }
   if (pendingConflictState) {
     setSyncIndicatorState('conflict', 'Resolve conflict before pushing local edits.');
     return;
@@ -816,37 +961,140 @@ function scheduleCloudPush() {
   }, 450);
 }
 
-async function pushLocalStateToCloud(notify = false) {
+async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
   if (!supabaseClient || !supabaseUser) return;
-  if (pendingConflictState) {
+  if (typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault() && !(window.VitiCrypto && window.VitiCrypto.isUnlocked())) {
+    setSyncIndicatorState('vault_locked', 'Unlock vault before pushing encrypted data.');
+    if (typeof openVaultModal === 'function') openVaultModal(true);
+    return;
+  }
+  if (pendingConflictState && !forceOverwrite) {
     openSyncConflictModal(pendingConflictState.remotePayload, pendingConflictState.remoteUpdatedAt, pendingConflictState.reason);
     return;
   }
-  isSyncPushInFlight = true;
-  setSyncIndicatorState('syncing', 'Uploading ledger to Supabase...');
-  const nowIso = new Date().toISOString();
-  try {
-    const { error } = await supabaseClient
-      .from('vitiledger_state')
-      .upsert({
-        user_id: supabaseUser.id,
-        payload: buildSyncPayload(),
-        updated_at: nowIso
-      }, { onConflict: 'user_id' });
 
-    if (error) {
-      console.error('Cloud push error:', error);
-      setSyncIndicatorState('error', error.message);
-      if (notify) showToast(`Cloud push failed: ${error.message}`);
-      return;
+  syncPushQueuePromise = syncPushQueuePromise.then(async () => {
+    isSyncPushInFlight = true;
+    setSyncIndicatorState('syncing', 'Checking version & uploading ledger...');
+    try {
+      const { data: currentRemote, error: readErr } = await supabaseClient
+        .from('vitiledger_state')
+        .select('payload, updated_at')
+        .eq('user_id', supabaseUser.id)
+        .maybeSingle();
+
+      if (readErr) {
+        console.error('Cloud version check error:', readErr);
+        setSyncIndicatorState('error', readErr.message);
+        if (notify) showToast(`Cloud sync failed: ${readErr.message}`);
+        return;
+      }
+
+      let remoteUnwrappedPayload = null;
+      if (currentRemote && currentRemote.payload) {
+        const unwrapped = await unwrapIncomingCloudPayload(currentRemote.payload);
+        if (unwrapped.status === 'locked' || unwrapped.status === 'wrong_key') {
+          setSyncIndicatorState('vault_locked', 'Cloud row is encrypted; unlock vault with matching passcode.');
+          if (typeof openVaultModal === 'function') openVaultModal(true);
+          return;
+        }
+        remoteUnwrappedPayload = unwrapped.payload;
+      }
+
+      const localFp = computePayloadFingerprint(buildSyncPayload());
+      if (!forceOverwrite && remoteUnwrappedPayload) {
+        const remoteVer = Number(remoteUnwrappedPayload.dataVersion || 0);
+        const remoteMs = parseIsoMs(currentRemote.updated_at);
+        const lastSyncMs = parseIsoMs(lastSyncedTimestamp);
+        const remoteFp = computePayloadFingerprint(remoteUnwrappedPayload);
+
+        const isRemoteAheadByVersion = lastSyncedVersion > 0 && remoteVer > lastSyncedVersion;
+        const isRemoteAheadByTimestamp = remoteVer === 0 && lastSyncMs > 0 && remoteMs > lastSyncMs;
+        const isUnlinkedCloudAhead = lastSyncedVersion === 0 && lastSyncMs === 0 && remoteFp !== localFp;
+
+        if (remoteFp !== localFp && (isRemoteAheadByVersion || isRemoteAheadByTimestamp || isUnlinkedCloudAhead)) {
+          openSyncConflictModal(
+            remoteUnwrappedPayload,
+            currentRemote.updated_at,
+            `Concurrent update detected (cloud version v${remoteVer || '?'} differs from last synced v${lastSyncedVersion}). Merge or choose which version to keep.`
+          );
+          return;
+        }
+      }
+
+      const remoteBaseVer = Number(remoteUnwrappedPayload?.dataVersion || 0);
+      const plainPayloadToPush = buildSyncPayload();
+      const nextVersion = Math.max(Number(plainPayloadToPush.dataVersion) || 1, lastSyncedVersion + 1, remoteBaseVer + 1);
+      plainPayloadToPush.dataVersion = nextVersion;
+      dataVersion = nextVersion;
+
+      // Encrypt outgoing payload if Zero-Knowledge Vault is active
+      const wirePayload = await prepareOutgoingCloudPayload(plainPayloadToPush);
+
+      const nowIso = new Date().toISOString();
+      let writeError = null;
+
+      if (currentRemote && currentRemote.updated_at && !forceOverwrite) {
+        const { data: updatedRows, error: updErr } = await supabaseClient
+          .from('vitiledger_state')
+          .update({
+            payload: wirePayload,
+            updated_at: nowIso
+          })
+          .eq('user_id', supabaseUser.id)
+          .eq('updated_at', currentRemote.updated_at)
+          .select('updated_at');
+
+        if (updErr) {
+          writeError = updErr;
+        } else if (!updatedRows || updatedRows.length === 0) {
+          const { data: latestRow } = await supabaseClient
+            .from('vitiledger_state')
+            .select('payload, updated_at')
+            .eq('user_id', supabaseUser.id)
+            .maybeSingle();
+          if (latestRow && latestRow.payload) {
+            const latestUnwrapped = await unwrapIncomingCloudPayload(latestRow.payload);
+            if (latestUnwrapped.status === 'ok' && latestUnwrapped.payload) {
+              openSyncConflictModal(
+                latestUnwrapped.payload,
+                latestRow.updated_at,
+                'Another device saved changes at the exact same moment. Merge both ledgers or choose which copy to keep.'
+              );
+            }
+          }
+          return;
+        }
+      } else {
+        const { error: upsertErr } = await supabaseClient
+          .from('vitiledger_state')
+          .upsert({
+            user_id: supabaseUser.id,
+            payload: wirePayload,
+            updated_at: nowIso
+          }, { onConflict: 'user_id' });
+        writeError = upsertErr;
+      }
+
+      if (writeError) {
+        console.error('Cloud push error:', writeError);
+        setSyncIndicatorState('error', writeError.message);
+        if (notify) showToast(`Cloud push failed: ${writeError.message}`);
+        return;
+      }
+
+      clearLocalDirtyFlag(nowIso, supabaseUser.id, nextVersion);
+      setSyncIndicatorState('synced');
+      if (notify) {
+        const e2eTag = (window.VitiCrypto && window.VitiCrypto.isUnlocked()) ? ' [AES-256 Encrypted]' : '';
+        showToast(`Device data pushed to cloud (v${nextVersion})${e2eTag}!`);
+      }
+    } finally {
+      isSyncPushInFlight = false;
     }
+  });
 
-    clearLocalDirtyFlag(nowIso, supabaseUser.id);
-    setSyncIndicatorState('synced');
-    if (notify) showToast('Device data pushed to cloud!');
-  } finally {
-    isSyncPushInFlight = false;
-  }
+  return syncPushQueuePromise;
 }
 
 async function pullCloudStateToLocal(triggerSource = 'manual') {
@@ -905,7 +1153,6 @@ function subscribeToCloudRealtime() {
       async (change) => {
         const newRow = change.new;
         if (!newRow || !newRow.payload) return;
-        // Ignore echo of our own in-flight or just-completed push
         if (isSyncPushInFlight) return;
         if (newRow.updated_at && newRow.updated_at === lastSyncedTimestamp) return;
 

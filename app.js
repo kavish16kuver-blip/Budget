@@ -26,8 +26,169 @@ function togglePrivacyMask() {
 }
 
 
+// --- ZERO-KNOWLEDGE VAULT LIFECYCLE ---
+function updateVaultBadgeUI() {
+  const btn = document.getElementById('vaultLockBtn');
+  const icon = document.getElementById('vaultLockIcon');
+  const label = document.getElementById('vaultLockLabel');
+  if (!btn || !icon || !label) return;
+
+  const isUnlocked = Boolean(window.VitiCrypto && window.VitiCrypto.isUnlocked());
+  const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
+
+  if (isUnlocked) {
+    btn.className = 'flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold px-2.5 py-2 rounded-lg transition';
+    icon.setAttribute('data-lucide', 'shield-check');
+    icon.className = 'w-3.5 h-3.5 text-emerald-600';
+    label.textContent = 'Vault: Unlocked';
+  } else if (hasVault) {
+    btn.className = 'flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold px-2.5 py-2 rounded-lg transition';
+    icon.setAttribute('data-lucide', 'lock');
+    icon.className = 'w-3.5 h-3.5 text-amber-600';
+    label.textContent = 'Vault: Locked';
+  } else {
+    btn.className = 'flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition';
+    icon.setAttribute('data-lucide', 'lock-open');
+    icon.className = 'w-3.5 h-3.5 text-slate-500';
+    label.textContent = 'Vault: Off';
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+function openVaultModal(forceLockScreen = false) {
+  const modal = document.getElementById('vaultModal');
+  const statusBox = document.getElementById('vaultStatusBox');
+  const lockNowBtn = document.getElementById('lockVaultNowBtn');
+  const closeBtn = document.getElementById('closeVaultModalBtn');
+  const submitBtn = document.getElementById('vaultSubmitBtn');
+  const input = document.getElementById('vaultPasscodeInput');
+  if (!modal) return;
+
+  const isUnlocked = Boolean(window.VitiCrypto && window.VitiCrypto.isUnlocked());
+  const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
+
+  if (input) input.value = '';
+
+  if (isUnlocked && !forceLockScreen) {
+    statusBox.innerHTML = '<strong class="text-emerald-700">Vault Active &amp; Unlocked:</strong> Local storage and Supabase cloud payloads are end-to-end encrypted with AES-256-GCM. Plaintext keys are purged.';
+    lockNowBtn?.classList.remove('hidden');
+    closeBtn?.classList.remove('hidden');
+    if (submitBtn) submitBtn.textContent = 'Change / Re-Key Passcode';
+  } else if (hasVault || forceLockScreen) {
+    statusBox.innerHTML = '<strong class="text-amber-700">Encrypted Vault Locked:</strong> Enter your vault passcode to decrypt your FJD ledger in memory.';
+    lockNowBtn?.classList.add('hidden');
+    closeBtn?.classList.add('hidden');
+    if (submitBtn) submitBtn.textContent = 'Unlock Vault';
+  } else {
+    statusBox.innerHTML = '<strong>Zero-Knowledge Encryption Off:</strong> Set a passcode to encrypt your ledger locally (<code>vl_encrypted_vault_v1</code>) and end-to-end in Supabase before upload.';
+    lockNowBtn?.classList.add('hidden');
+    closeBtn?.classList.remove('hidden');
+    if (submitBtn) submitBtn.textContent = 'Enable Encrypted Vault';
+  }
+
+  modal.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
+  if (typeof activateModalFocusTrap === 'function') activateModalFocusTrap('vaultModal');
+  setTimeout(() => input?.focus(), 40);
+}
+
+function closeVaultModal() {
+  const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
+  const isUnlocked = Boolean(window.VitiCrypto && window.VitiCrypto.isUnlocked());
+  if (hasVault && !isUnlocked) {
+    showToast('Unlock your vault first to access encrypted data');
+    return;
+  }
+  document.getElementById('vaultModal')?.classList.add('hidden');
+  if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
+}
+
+async function handleVaultPasscodeSubmit(event) {
+  event.preventDefault();
+  const pass = document.getElementById('vaultPasscodeInput')?.value || '';
+  if (!pass || pass.length < 6) {
+    showToast('Passcode must be at least 6 characters');
+    return;
+  }
+  if (!window.VitiCrypto) {
+    showToast('Crypto module still loading — try again in a second');
+    return;
+  }
+
+  const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
+  const wasAlreadyUnlocked = window.VitiCrypto.isUnlocked();
+
+  try {
+    if (hasVault && !wasAlreadyUnlocked) {
+      // Unlock existing encrypted local vault
+      const raw = JSON.parse(localStorage.getItem(VAULT_STORAGE_KEY));
+      await window.VitiCrypto.unlockWithPasscode(pass, raw.saltB64, raw.iterations);
+      const decrypted = await window.VitiCrypto.decryptPayload(raw);
+      applyPlaintextStateSnapshot(decrypted);
+      purgePlaintextStorageKeys();
+      document.getElementById('vaultModal')?.classList.add('hidden');
+      if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
+      updateVaultBadgeUI();
+      if (typeof populateCategoryDropdowns === 'function') populateCategoryDropdowns();
+      if (typeof populateMonthFilterDropdown === 'function') populateMonthFilterDropdown();
+      if (typeof renderAll === 'function') renderAll();
+      showToast('Vault unlocked & ledger decrypted');
+      if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
+        await pullCloudStateToLocal('startup');
+      }
+    } else {
+      // Enable vault for the first time OR re-key an already unlocked vault
+      await window.VitiCrypto.unlockWithPasscode(pass);
+      await persistEncryptedVaultSnapshot();
+      document.getElementById('vaultModal')?.classList.add('hidden');
+      if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
+      updateVaultBadgeUI();
+      showToast(wasAlreadyUnlocked ? 'Vault passcode updated & re-encrypted' : 'Zero-knowledge vault enabled — plaintext purged');
+      if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pushLocalStateToCloud === 'function') {
+        await pushLocalStateToCloud(true, true);
+      }
+    }
+  } catch (err) {
+    console.error('Vault unlock/enable error:', err);
+    showToast('Incorrect vault passcode or decryption failed');
+  }
+}
+
+function lockVaultNow() {
+  if (window.VitiCrypto) {
+    window.VitiCrypto.lock();
+  }
+  // Scrub in-memory ledger arrays while locked
+  transactions = [];
+  accounts = [];
+  budgets = {};
+  categoryRules = [];
+  deletedTransactions = [];
+  if (typeof renderAll === 'function') renderAll();
+  updateVaultBadgeUI();
+  openVaultModal(true);
+  showToast('Vault locked & in-memory ledger scrubbed');
+}
+
+async function initVaultOnBoot() {
+  updateVaultBadgeUI();
+  if (typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault()) {
+    // Scrub default sample data from memory until passcode is entered
+    transactions = [];
+    accounts = [];
+    budgets = {};
+    categoryRules = [];
+    deletedTransactions = [];
+    if (typeof renderAll === 'function') renderAll();
+    openVaultModal(true);
+    return false; // Locked — defer cloud pull until unlocked
+  }
+  return true; // Unlocked / not enabled — safe to proceed normally
+}
+
+
 // --- INITIALIZATION ---
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   lucide.createIcons();
   populateCategoryDropdowns();
   populateMonthFilterDropdown();
@@ -45,6 +206,7 @@ window.addEventListener('DOMContentLoaded', () => {
   applyPrivacyMaskUI();
   const payCycleEl = document.getElementById('payCycleMode'); if (payCycleEl) payCycleEl.value = payCycleMode;
   renderAll();
+  await initVaultOnBoot();
   initSupabaseSync();
 });
 
@@ -248,7 +410,7 @@ function toggleMobileMenu() {
 // --- MANUAL TRANSACTION MODAL ---
 
 let lastFocusedBeforeModal = null;
-const MODAL_IDS = ['syncConflictModal', 'splitTxModal', 'scannerModal', 'addTxModal', 'cloudSyncModal'];
+const MODAL_IDS = ['vaultModal', 'syncConflictModal', 'splitTxModal', 'scannerModal', 'addTxModal', 'cloudSyncModal'];
 
 function getFocusableInModal(modalEl) {
   if (!modalEl) return [];
@@ -291,7 +453,8 @@ document.addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape') {
     e.preventDefault();
-    if (openModalId === 'splitTxModal') closeSplitModal();
+    if (openModalId === 'vaultModal') closeVaultModal();
+    else if (openModalId === 'splitTxModal') closeSplitModal();
     else if (openModalId === 'scannerModal') closeScannerModal();
     else if (openModalId === 'addTxModal') closeAddTxModal();
     else if (openModalId === 'cloudSyncModal') closeCloudSyncModal();

@@ -17,7 +17,7 @@ function updateAdvisorEngineBadge() {
   if (!badge) return;
   const key = getStoredGeminiKey();
   if (key) {
-    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini 3.8 Flash Connected';
+    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini 3.8 Flash-Lite Connected';
     badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold';
   } else {
     badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Local Diagnostics (No API Key)';
@@ -269,7 +269,7 @@ async function handleFileUpload(event) {
   event.target.value = '';
 }
 
-    function getSortedRulesBySpecificity(rules = categoryRules) {
+function getSortedRulesBySpecificity(rules = categoryRules) {
   return [...rules].sort((a, b) => {
     const lenA = String(a?.keyword || '').trim().length;
     const lenB = String(b?.keyword || '').trim().length;
@@ -317,40 +317,218 @@ function toggleRawPdfText() {
   document.getElementById('rawPdfTextDrawer').classList.toggle('hidden');
 }
 
-function normalizeStatementDate(rawDate) {
+function validateIsoDateParts(yearStr, monthStr, dayStr) {
+  const y = Number(yearStr);
+  const m = Number(monthStr);
+  const d = Number(dayStr);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) {
+    return { valid: false, reason: 'Non-numeric date parts' };
+  }
+  const currentYear = new Date().getFullYear();
+  if (y < 2000 || y > currentYear + 1) {
+    return { valid: false, reason: `Year ${y} outside plausible range` };
+  }
+  if (m < 1 || m > 12) {
+    return { valid: false, reason: `Invalid month ${m}` };
+  }
+  const maxDays = new Date(y, m, 0).getDate();
+  if (d < 1 || d > maxDays) {
+    return { valid: false, reason: `Day ${d} invalid for ${y}-${String(m).padStart(2, '0')}` };
+  }
+  const iso = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const parsedTime = Date.parse(`${iso}T00:00:00Z`);
+  const todayTime = Date.parse(`${getTodayISO()}T00:00:00Z`);
+  if (!isNaN(parsedTime) && !isNaN(todayTime)) {
+    const diffDays = Math.round((parsedTime - todayTime) / 86400000);
+    if (diffDays > 2) {
+      return { valid: false, iso, reason: `Future date (${iso}) — verify DD/MM vs MM/DD` };
+    }
+    if (diffDays < -3650) {
+      return { valid: false, iso, reason: `Date older than 10 years (${iso})` };
+    }
+  }
+  return { valid: true, iso, reason: '' };
+}
+
+function normalizeStatementDateWithMeta(rawDate) {
   const months = {
     jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
     jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
   };
-  const clean = rawDate.trim().replace(/,/g, '');
+  const clean = String(rawDate || '').trim().replace(/,/g, '');
+  if (!clean) {
+    return { iso: getTodayISO(), valid: false, defaulted: true, warning: 'Missing date — defaulted to today' };
+  }
+
   // YYYY-MM-DD or YYYY/MM/DD
   let m = clean.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
-  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  if (m) {
+    const check = validateIsoDateParts(m[1], m[2], m[3]);
+    if (check.valid) return { iso: check.iso, valid: true, defaulted: false, warning: '' };
+    return { iso: getTodayISO(), valid: false, defaulted: true, warning: `Invalid date "${clean}" (${check.reason}) — verify` };
+  }
 
-  // DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
+  // DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY (Fiji standard DMY, with fallback check if swapped MDY)
   m = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
   if (m) {
     const yr = m[3].length === 2 ? '20' + m[3] : m[3];
-    return `${yr}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const dmyCheck = validateIsoDateParts(yr, m[2], m[1]);
+    if (dmyCheck.valid) {
+      const ambiguous = Number(m[1]) <= 12 && Number(m[2]) <= 12 && Number(m[1]) !== Number(m[2]);
+      return {
+        iso: dmyCheck.iso,
+        valid: true,
+        defaulted: false,
+        warning: ambiguous ? `Ambiguous DMY/MDY (${clean}) — parsed as DD/MM` : ''
+      };
+    }
+    const mdyCheck = validateIsoDateParts(yr, m[1], m[2]);
+    if (mdyCheck.valid) {
+      return { iso: mdyCheck.iso, valid: true, defaulted: false, warning: `Parsed "${clean}" as MM/DD — verify date` };
+    }
+    return { iso: getTodayISO(), valid: false, defaulted: true, warning: `Invalid date "${clean}" (${dmyCheck.reason}) — verify` };
   }
 
-  // DD MMM YYYY or DD MMM YY or DD-MMM-YYYY (e.g., 28 Nov 2026, 28-Nov-26)
+  // DD MMM YYYY or DD MMM YY or DD-MMM-YYYY
   m = clean.match(/^(\d{1,2})[\s\-]([A-Za-z]{3,9})[\s\-](\d{2,4})$/);
   if (m) {
     const monKey = m[2].slice(0, 3).toLowerCase();
     const yr = m[3].length === 2 ? '20' + m[3] : m[3];
-    if (months[monKey]) return `${yr}-${months[monKey]}-${m[1].padStart(2, '0')}`;
+    if (months[monKey]) {
+      const check = validateIsoDateParts(yr, months[monKey], m[1]);
+      if (check.valid) return { iso: check.iso, valid: true, defaulted: false, warning: '' };
+      return { iso: getTodayISO(), valid: false, defaulted: true, warning: `Invalid date "${clean}" (${check.reason})` };
+    }
   }
 
-  // MMM DD YYYY (e.g., Nov 28 2026)
+  // MMM DD YYYY
   m = clean.match(/^([A-Za-z]{3,9})\s+(\d{1,2})\s+(\d{2,4})$/);
   if (m) {
     const monKey = m[1].slice(0, 3).toLowerCase();
     const yr = m[3].length === 2 ? '20' + m[3] : m[3];
-    if (months[monKey]) return `${yr}-${months[monKey]}-${m[2].padStart(2, '0')}`;
+    if (months[monKey]) {
+      const check = validateIsoDateParts(yr, months[monKey], m[2]);
+      if (check.valid) return { iso: check.iso, valid: true, defaulted: false, warning: '' };
+      return { iso: getTodayISO(), valid: false, defaulted: true, warning: `Invalid date "${clean}" (${check.reason})` };
+    }
   }
 
-  return getTodayISO();
+  return { iso: getTodayISO(), valid: false, defaulted: true, warning: `Unrecognized date "${clean}" — defaulted to today` };
+}
+
+function normalizeStatementDate(rawDate) {
+  return normalizeStatementDateWithMeta(rawDate).iso;
+}
+
+
+function analyzeExtractedAmount(amount, rawToken = '', context = {}) {
+  const num = Number(amount);
+  const token = String(rawToken || '').trim();
+  const warnings = [];
+  let score = 0.92;
+
+  if (context.source === 'gemini') {
+    score = 0.93;
+  } else if (context.source === 'sample') {
+    score = 0.99;
+  } else if (context.wrappedLine) {
+    score = 0.72;
+    warnings.push('Price wrapped across OCR lines');
+  } else {
+    score = 0.80;
+  }
+
+  if (!Number.isFinite(num) || num <= 0) {
+    return { confidence: 'low', score: 0.2, decimalWarning: 'Zero or invalid amount — enter value' };
+  }
+
+  // Check raw OCR token for decimal point anomalies
+  if (token) {
+    if (!/[\.,]/.test(token) && /^\d{3,}$/.test(token.replace(/[^\d]/g, ''))) {
+      score -= 0.45;
+      warnings.push(`Missing decimal point in "${token}" (e.g. ${(num / 100).toFixed(2)} vs ${num.toFixed(2)})`);
+    } else if (/\d+[\.,]\d{3}$/.test(token) && !/^\d{1,3},\d{3}$/.test(token)) {
+      score -= 0.40;
+      warnings.push(`3 decimal places in "${token}" — verify decimal position`);
+    } else if (/,\d{2}$/.test(token)) {
+      score -= 0.12;
+      warnings.push(`Comma decimal "${token}" normalized — verify cents`);
+    }
+  }
+
+  // Heuristic check on parsed numeric value for retail receipt items
+  if (context.isReceiptItem) {
+    const descLower = String(context.desc || '').toLowerCase();
+    const isBulkOrElectronics = /\b(tv|phone|laptop|fridge|washing|rent|flight|ticket|tyre|battery|furniture|sofa|bed|gold|jewel)\b/.test(descLower);
+    if (!isBulkOrElectronics && num >= 250 && Number.isInteger(num) && num % 100 !== 0) {
+      score -= 0.38;
+      warnings.push(`High whole-dollar retail amount ($${num.toFixed(2)}) — check if decimal missed ($${(num / 100).toFixed(2)})`);
+    } else if (!isBulkOrElectronics && num >= 400) {
+      score -= 0.35;
+      warnings.push(`Unusually large receipt line ($${num.toFixed(2)}) — verify decimal point`);
+    }
+  }
+
+  // Floating-point precision beyond 2 decimals
+  if (Math.round(num * 100) !== Math.round(num * 10000) / 100) {
+    score -= 0.25;
+    warnings.push('Sub-cent precision detected — verify decimal');
+  }
+
+  const confidence = score >= 0.85 ? 'high' : score >= 0.65 ? 'medium' : 'low';
+  return {
+    confidence,
+    score: Math.max(0.1, Math.min(0.99, score)),
+    decimalWarning: warnings.join('; ')
+  };
+}
+
+function extractReceiptReportedTotal(rawText) {
+  const lines = String(rawText || '').split('\n').map(l => l.trim()).filter(Boolean);
+  const totalLineRegex = /^\s*(?:grand\s*total|total(?:\s+(?:fjd|aud|usd|due|payable|sales|amount|incl|vat|with\s*vat))?|amount\s*due|balance\s*due|net\s*payable)\b[^0-9\-]*?(?:FJD\s*|\$\s*)?(-?\d{1,3}(?:,\d{3})*[\.,]\d{2})\s*(?:FJD|[A-Z*#]{1,3})?\s*$/i;
+  let foundTotal = null;
+  for (const line of lines) {
+    const m = line.match(totalLineRegex);
+    if (m) {
+      let numStr = m[1];
+      if (/^\d{1,3},\d{2}$/.test(numStr)) numStr = numStr.replace(',', '.');
+      else numStr = numStr.replace(/,/g, '');
+      const val = parseFloat(numStr);
+      if (Number.isFinite(val) && val > 0) {
+        foundTotal = val;
+      }
+    }
+  }
+  return foundTotal;
+}
+
+const IMPORTED_FINGERPRINTS_STORAGE_KEY = 'vl_imported_scan_fingerprints';
+
+function buildScanItemFingerprint(item) {
+  const date = String(item.date || '').trim();
+  const type = String(item.type || 'expense').trim().toLowerCase();
+  const amt = (Number(item.amount) || 0).toFixed(2);
+  const desc = normalizeDescForCompare(getCandidateImportDesc(item));
+  return `${date}|${type}|${amt}|${desc}`;
+}
+
+function getImportedScanFingerprints() {
+  try {
+    const raw = localStorage.getItem(IMPORTED_FINGERPRINTS_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveImportedScanFingerprints(fpSet) {
+  try {
+    const trimmed = Array.from(fpSet).slice(-500);
+    localStorage.setItem(IMPORTED_FINGERPRINTS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch (e) {
+    console.warn('Could not persist import fingerprints:', e);
+  }
 }
 
 function parseReceiptTextLocally(rawText, defaultChannel) {
@@ -369,16 +547,18 @@ function parseReceiptTextLocally(rawText, defaultChannel) {
     detectedChannel = 'Cash';
   }
 
-  // 1. Extract single receipt header date (applied to every line item)
+  // 1. Extract single receipt header date (applied to every line item) with validation metadata
   const dateRegex = /(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|\d{1,2}[\s\-](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s\-]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{2,4})/i;
-  let receiptDate = getTodayISO();
+  let receiptDateMeta = { iso: getTodayISO(), valid: false, defaulted: true, warning: 'No date found on receipt — defaulted to today' };
   for (const line of rawLines) {
     const dm = line.match(dateRegex);
     if (dm) {
-      receiptDate = normalizeStatementDate(dm[1]);
+      receiptDateMeta = normalizeStatementDateWithMeta(dm[1]);
       break;
     }
   }
+  const receiptDate = receiptDateMeta.iso;
+  const reportedTotal = extractReceiptReportedTotal(rawText);
 
   // 2. Extract merchant name from top non-numeric header lines
   let detectedMerchant = '';
@@ -445,14 +625,18 @@ function parseReceiptTextLocally(rawText, defaultChannel) {
         const cleanDesc = cleanReceiptItemDesc(combinedDesc);
         if (cleanDesc) {
           const classified = classifyDescriptionWithMeta(cleanDesc);
+          const amtMeta = analyzeExtractedAmount(val, standaloneMatch[1], { source: 'ocr', wrappedLine: true, isReceiptItem: true, desc: cleanDesc });
           items.push({
             date: receiptDate,
+            dateWarning: receiptDateMeta.warning || '',
             desc: cleanDesc,
             category: classified.category,
             type: 'expense',
             amount: val,
             channel: detectedChannel,
-            categorySource: classified.source
+            categorySource: classified.source,
+            amountConfidence: amtMeta.confidence,
+            decimalWarning: amtMeta.decimalWarning
           });
         }
       }
@@ -484,14 +668,18 @@ function parseReceiptTextLocally(rawText, defaultChannel) {
         const cleanDesc = cleanReceiptItemDesc(rawDescPart);
         if (cleanDesc) {
           const classified = classifyDescriptionWithMeta(cleanDesc);
+          const amtMeta = analyzeExtractedAmount(val, endMatch[2], { source: 'ocr', wrappedLine: false, isReceiptItem: true, desc: cleanDesc });
           items.push({
             date: receiptDate,
+            dateWarning: receiptDateMeta.warning || '',
             desc: cleanDesc,
             category: classified.category,
             type: 'expense',
             amount: val,
             channel: detectedChannel,
-            categorySource: classified.source
+            categorySource: classified.source,
+            amountConfidence: amtMeta.confidence,
+            decimalWarning: amtMeta.decimalWarning
           });
         }
       }
@@ -506,7 +694,7 @@ function parseReceiptTextLocally(rawText, defaultChannel) {
     }
   }
 
-  return { merchant: detectedMerchant, channel: detectedChannel, items };
+  return { merchant: detectedMerchant, channel: detectedChannel, items, reportedTotal };
 }
 
 function cleanReceiptItemDesc(raw) {
@@ -577,7 +765,8 @@ function parseStatementTextLocally(rawText, defaultChannel) {
     const amounts = [...cleanedBlock.matchAll(amountRegex)];
     if (amounts.length === 0) return;
 
-    const isoDate = normalizeStatementDate(dateMatch[1]);
+    const dateMeta = normalizeStatementDateWithMeta(dateMatch[1]);
+    const isoDate = dateMeta.iso;
 
     let chosenMatch = amounts[0];
     if (amounts.length >= 2) {
@@ -616,14 +805,18 @@ function parseStatementTextLocally(rawText, defaultChannel) {
       const classified = type === 'income'
         ? { category: 'Salary & Income', source: 'builtin' }
         : classifyDescriptionWithMeta(cleanDesc);
+      const amtMeta = analyzeExtractedAmount(numVal, chosenMatch[1], { source: 'pdf', isReceiptItem: false, desc: cleanDesc });
       results.push({
         date: isoDate,
+        dateWarning: dateMeta.warning || '',
         desc: cleanDesc,
         category: classified.category,
         type: type,
         amount: numVal,
         channel: detectedChannel,
-        categorySource: classified.source
+        categorySource: classified.source,
+        amountConfidence: amtMeta.confidence,
+        decimalWarning: amtMeta.decimalWarning
       });
     }
   });
@@ -697,7 +890,7 @@ async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback)
     }
     return { source: mergedSource, channel: mergedChannel, items: allItems };
   } else {
-    const prompt = `Extract all receipt line items or transactions from this receipt/statement image. ${rulesHint} Return ONLY valid JSON with this exact schema: {"source": "Store or Bank Name", "channel": "M-PAiSA or BSP Card or Cash", "items": [{"date": "YYYY-MM-DD", "desc": "Merchant or transaction description", "category": "One of: ${allowedCatsStr}", "type": "expense or income", "amount": 12.50}]}`;
+    const prompt = `Extract all receipt line items or transactions from this receipt/statement image. Also extract the printed receipt grand total as "receiptTotal" (null if not a receipt or not shown) and per-item amount legibility "confidence" ("high", "medium", or "low"). ${rulesHint} Return ONLY valid JSON with this exact schema: {"source": "Store or Bank Name", "channel": "M-PAiSA or BSP Card or Cash", "receiptTotal": 65.80, "items": [{"date": "YYYY-MM-DD", "desc": "Merchant or transaction description", "category": "One of: ${allowedCatsStr}", "type": "expense or income", "amount": 12.50, "confidence": "high"}]}`;
     const base64Data = payloadPart.split(',')[1];
     const mimeType = payloadPart.split(';')[0].split(':')[1];
 
@@ -734,6 +927,9 @@ async function processUploadedFile() {
     let geminiUsedCount = 0;
     let firstDetectedSource = '';
     let firstDetectedChannel = '';
+    let detectedReceiptTotal = null;
+    scannedReceiptReportedTotal = null;
+    scannerReviewConfirmed = false;
 
     for (let fIdx = 0; fIdx < uploadedFilesQueue.length; fIdx++) {
       const entry = uploadedFilesQueue[fIdx];
@@ -743,7 +939,7 @@ async function processUploadedFile() {
       // 1. Try Gemini AI first when key is configured
       if (apiKey) {
         try {
-          status.textContent = `${fileTag}Extracting with Gemini 3.8 Flash...`;
+          status.textContent = `${fileTag}Extracting with Gemini 3.8 Flash-Lite...`;
           const payload = entry.kind === 'pdf' ? entry.pdfText : entry.base64;
           if (payload && payload.trim()) {
             const parsed = await extractItemsWithGemini(apiKey, entry.kind, payload, msg => {
@@ -751,20 +947,37 @@ async function processUploadedFile() {
             });
             if (!firstDetectedSource && parsed.source) firstDetectedSource = parsed.source;
             if (!firstDetectedChannel && parsed.channel) firstDetectedChannel = parsed.channel;
+            if (uploadedFilesQueue.length === 1 && Number(parsed.receiptTotal) > 0) {
+              detectedReceiptTotal = Number(parsed.receiptTotal);
+            }
 
             fileRows = (parsed.items || []).map(it => {
               const descStr = it.desc || 'Item';
               const ruleHit = findMatchingCategoryRule(descStr);
               const geminiCat = CATEGORIES.find(c => c.toLowerCase() === String(it.category || '').trim().toLowerCase());
               const finalCat = ruleHit ? ruleHit.category : (geminiCat || autoCategorizeDescription(descStr));
+              const dateMeta = normalizeStatementDateWithMeta(it.date || '');
+              const numAmt = Number(it.amount) || 0;
+              const amtMeta = analyzeExtractedAmount(numAmt, String(it.amount ?? ''), {
+                source: 'gemini',
+                isReceiptItem: entry.kind === 'image',
+                desc: descStr
+              });
+              const aiConf = ['high', 'medium', 'low'].includes(String(it.confidence || '').toLowerCase())
+                ? String(it.confidence).toLowerCase()
+                : amtMeta.confidence;
+              const finalConf = (amtMeta.decimalWarning || aiConf === 'low') ? 'low' : (aiConf === 'medium' || amtMeta.confidence === 'medium' ? 'medium' : 'high');
               return {
-                date: it.date || getTodayISO(),
+                date: dateMeta.iso,
+                dateWarning: dateMeta.warning || '',
                 desc: parsed.source && uploadedFilesQueue.length > 1 ? `${parsed.source} — ${descStr}` : descStr,
                 category: finalCat,
                 type: it.type || 'expense',
-                amount: Number(it.amount) || 0,
+                amount: numAmt,
                 channel: parsed.channel || entry.channelHint || defaultChan,
-                categorySource: ruleHit ? 'rule' : (geminiCat ? 'gemini' : 'fallback')
+                categorySource: ruleHit ? 'rule' : (geminiCat ? 'gemini' : 'fallback'),
+                amountConfidence: finalConf,
+                decimalWarning: amtMeta.decimalWarning
               };
             });
             if (fileRows.length > 0) geminiUsedCount++;
@@ -795,6 +1008,9 @@ async function processUploadedFile() {
             } else {
               if (!firstDetectedSource && receiptResult.merchant) firstDetectedSource = receiptResult.merchant;
               if (!firstDetectedChannel && receiptResult.channel) firstDetectedChannel = receiptResult.channel;
+              if (uploadedFilesQueue.length === 1 && Number(receiptResult.reportedTotal) > 0) {
+                detectedReceiptTotal = Number(receiptResult.reportedTotal);
+              }
               if (receiptResult.merchant && uploadedFilesQueue.length > 1) {
                 fileRows = fileRows.map(r => ({ ...r, desc: `${receiptResult.merchant} — ${r.desc}` }));
               }
@@ -850,6 +1066,8 @@ async function processUploadedFile() {
     }
 
     if (aggregatedRows.length > 0) {
+      scannedReceiptReportedTotal = detectedReceiptTotal;
+      scannerReviewConfirmed = false;
       scannedItems = aggregatedRows;
       renderScannedItems();
       const modeLabel = geminiUsedCount > 0 ? 'Gemini AI' : 'offline OCR / parser';
@@ -868,6 +1086,8 @@ async function processUploadedFile() {
     beamImg.classList.add('hidden');
     beamPdf.classList.add('hidden');
     if (uploadedFileType === 'sample_pdf') {
+      scannedReceiptReportedTotal = null;
+      scannerReviewConfirmed = false;
       document.getElementById('scannedMerchant').value = 'M-PAiSA & BSP Combined';
       document.getElementById('scannedChannel').value = 'M-PAiSA';
       scannedItems = [
@@ -884,13 +1104,15 @@ async function processUploadedFile() {
       document.getElementById('scannedMerchant').value = 'NewWorld IGA Nadi';
       document.getElementById('scannedChannel').value = 'M-PAiSA';
       const receiptToday = getTodayISO();
+      scannedReceiptReportedTotal = 65.80;
+      scannerReviewConfirmed = false;
       scannedItems = [
-        { date: receiptToday, desc: 'Crest Chicken Whole 1.8kg', category: 'Groceries & Market', type: 'expense', amount: 18.95, channel: 'M-PAiSA' },
-        { date: receiptToday, desc: 'Rewa Full Cream Milk 1L x2', category: 'Groceries & Market', type: 'expense', amount: 7.80, channel: 'M-PAiSA' },
-        { date: receiptToday, desc: 'Sunwhite Jasmine Rice 5kg', category: 'Groceries & Market', type: 'expense', amount: 16.50, channel: 'M-PAiSA' },
-        { date: receiptToday, desc: 'Fiji Gold Tea Bags 100s', category: 'Groceries & Market', type: 'expense', amount: 6.45, channel: 'M-PAiSA' },
-        { date: receiptToday, desc: 'Panadol Extra 20 Tabs', category: 'Health & Pharmacy', type: 'expense', amount: 8.90, channel: 'M-PAiSA' },
-        { date: receiptToday, desc: 'Twisties Cheese & Coke 1.5L', category: 'Dining & Takeaway', type: 'expense', amount: 7.20, channel: 'M-PAiSA' }
+        { date: receiptToday, desc: 'Crest Chicken Whole 1.8kg', category: 'Groceries & Market', type: 'expense', amount: 18.95, channel: 'M-PAiSA', amountConfidence: 'high' },
+        { date: receiptToday, desc: 'Rewa Full Cream Milk 1L x2', category: 'Groceries & Market', type: 'expense', amount: 7.80, channel: 'M-PAiSA', amountConfidence: 'high' },
+        { date: receiptToday, desc: 'Sunwhite Jasmine Rice 5kg', category: 'Groceries & Market', type: 'expense', amount: 16.50, channel: 'M-PAiSA', amountConfidence: 'high' },
+        { date: receiptToday, desc: 'Fiji Gold Tea Bags 100s', category: 'Groceries & Market', type: 'expense', amount: 6.45, channel: 'M-PAiSA', amountConfidence: 'high' },
+        { date: receiptToday, desc: 'Panadol Extra 20 Tabs', category: 'Health & Pharmacy', type: 'expense', amount: 8.90, channel: 'M-PAiSA', amountConfidence: 'high' },
+        { date: receiptToday, desc: 'Twisties Cheese & Coke 1.5L', category: 'Dining & Takeaway', type: 'expense', amount: 7.20, channel: 'M-PAiSA', amountConfidence: 'high' }
       ];
       renderScannedItems();
       status.textContent = `Extracted ${scannedItems.length} itemized receipt expenses. Edit or import below.`;
@@ -898,7 +1120,7 @@ async function processUploadedFile() {
   }, 450);
 }
 
-    function loadSampleReceipt() {
+function loadSampleReceipt() {
   const svgReceipt = `
     <svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400">
       <rect width="320" height="400" fill="#fffdf7" stroke="#e2e8f0" stroke-width="2"/>
@@ -957,7 +1179,7 @@ function normalizeDescForCompare(str) {
   return (str || '')
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/(qr\s*pay|eftpos|pos|purchase|payment|paid|to|from|fjd|ref|txn|id)/g, ' ')
+    .replace(/ (qr\s*pay|eftpos|pos|purchase|payment|paid|to|from|fjd|ref|txn|id) /g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -1033,6 +1255,17 @@ function findMatchingLedgerTx(item) {
     }
   }
 
+  // 5. Cross-import batch fingerprint check (catches previously imported items even if edited/split)
+  const importedFps = getImportedScanFingerprints();
+  const fp = buildScanItemFingerprint(item);
+  if (importedFps.has(fp)) {
+    return {
+      tx: { desc: candidateDesc, date: itemDate, amount: amt },
+      confidence: 'high',
+      reason: 'Already imported in a previous scan batch'
+    };
+  }
+
   return null;
 }
 
@@ -1056,12 +1289,32 @@ function evaluateScannedOverlaps() {
   });
 }
 
+let scannedReceiptReportedTotal = null;
+let scannerReviewConfirmed = false;
+
+function handleReviewConfirmToggle(checked) {
+  scannerReviewConfirmed = Boolean(checked);
+  updateImportButtonGate();
+}
+
+function updateImportButtonGate() {
+  const importBtn = document.getElementById('importAllBtn');
+  if (!importBtn) return;
+  const activeItems = scannedItems.filter(i => i.includeInImport !== false);
+  const hasValidRows = activeItems.length > 0;
+  importBtn.disabled = !hasValidRows || !scannerReviewConfirmed;
+}
+
 function renderScannedItems() {
   evaluateScannedOverlaps();
   const tbody = document.getElementById('extractedItemsBody');
   const overlapBadge = document.getElementById('overlapBadge');
   const overlapBanner = document.getElementById('overlapBanner');
   const overlapBannerText = document.getElementById('overlapBannerText');
+  const totalMismatchBanner = document.getElementById('receiptTotalMismatchBanner');
+  const totalMismatchText = document.getElementById('receiptTotalMismatchText');
+  const reviewCheckbox = document.getElementById('scannerReviewConfirmChk');
+  const reviewLabel = document.getElementById('scannerReviewConfirmText');
 
   const highOverlaps = scannedItems.filter(i => i.overlapMatch && i.overlapMatch.confidence === 'high');
   const lowOverlaps = scannedItems.filter(i => i.overlapMatch && i.overlapMatch.confidence === 'low');
@@ -1069,7 +1322,7 @@ function renderScannedItems() {
 
   if (overlapBadge) {
     if (totalFlagged > 0) {
-      overlapBadge.textContent = `${totalFlagged} match${totalFlagged > 1 ? 'es' : ''} flagged`;
+      overlapBadge.textContent = `${totalFlagged} duplicate${totalFlagged > 1 ? 's' : ''} flagged`;
       overlapBadge.classList.remove('hidden');
     } else {
       overlapBadge.classList.add('hidden');
@@ -1079,7 +1332,7 @@ function renderScannedItems() {
   if (overlapBanner && overlapBannerText) {
     if (totalFlagged > 0) {
       const parts = [];
-      if (highOverlaps.length > 0) parts.push(`${highOverlaps.length} likely duplicate(s) unchecked`);
+      if (highOverlaps.length > 0) parts.push(`${highOverlaps.length} duplicate(s) across ledger/prior imports unchecked`);
       if (lowOverlaps.length > 0) parts.push(`${lowOverlaps.length} same-price item(s) kept checked`);
       overlapBannerText.textContent = `${parts.join(' • ')}. Tick any row to force-import it.`;
       overlapBanner.classList.remove('hidden');
@@ -1090,38 +1343,83 @@ function renderScannedItems() {
 
   if (scannedItems.length === 0) {
     tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">No items in list.</td></tr>';
+    if (totalMismatchBanner) totalMismatchBanner.classList.add('hidden');
+    if (reviewCheckbox) {
+      reviewCheckbox.checked = false;
+      reviewCheckbox.disabled = true;
+    }
+    scannerReviewConfirmed = false;
     document.getElementById('importAllBtn').disabled = true;
     document.getElementById('extractedExpenseTotal').textContent = '$0.00';
     document.getElementById('extractedIncomeTotal').textContent = '$0.00';
     return;
   }
 
+  let warningCount = 0;
+
   tbody.innerHTML = scannedItems.map((item, index) => {
     const checkedAttr = item.includeInImport !== false ? 'checked' : '';
+    const dateCheck = validateIsoDateParts(...String(item.date || '').split('-'));
+    const effectiveDateWarning = !dateCheck.valid
+      ? `Invalid date (${dateCheck.reason})`
+      : (item.dateWarning || '');
+
+    const amtAnalysis = analyzeExtractedAmount(item.amount, '', {
+      source: item.amountConfidence === 'high' ? 'gemini' : 'ocr',
+      isReceiptItem: uploadedFileType === 'image' || uploadedFileType === 'sample_receipt',
+      desc: item.desc
+    });
+    const conf = item.amountConfidence || amtAnalysis.confidence;
+    const decWarn = item.decimalWarning || amtAnalysis.decimalWarning || '';
+
+    if (effectiveDateWarning || decWarn || conf === 'low') {
+      warningCount++;
+    }
+
+    const confBadge = conf === 'high'
+      ? '<span title="High extraction confidence" class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-bold">HIGH</span>'
+      : conf === 'medium'
+        ? '<span title="Medium confidence — verify amount" class="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">MED</span>'
+        : '<span title="Low confidence — verify amount & decimal point" class="inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">LOW</span>';
+
     const isForcedOverride = Boolean(item.overlapMatch && item.includeInImport !== false && (item.userToggledInclude || item.overlapMatch.confidence === 'low'));
     const rowClass = item.overlapMatch
       ? (item.includeInImport === false ? 'bg-amber-50/80 opacity-80' : 'bg-sky-50/50')
-      : '';
-    const matchSubline = item.overlapMatch
-      ? `<div class="text-[10px] ${isForcedOverride ? 'text-sky-800' : 'text-amber-800'} font-medium mt-0.5 flex items-center gap-1">
-           <i data-lucide="${isForcedOverride ? 'check-circle-2' : 'alert-triangle'}" class="w-3 h-3 ${isForcedOverride ? 'text-sky-600' : 'text-amber-600'} shrink-0"></i>
-           <span>${isForcedOverride && item.userToggledInclude ? 'Force-import enabled — ' : ''}${escapeHtmlText(item.overlapMatch.reason)}: "${escapeHtmlText(item.overlapMatch.tx.desc)}"</span>
-         </div>`
-      : '';
+      : (conf === 'low' || effectiveDateWarning || decWarn ? 'bg-rose-50/40' : '');
+
+    const sublines = [];
+    if (item.overlapMatch) {
+      sublines.push(`<div class="text-[10px] ${isForcedOverride ? 'text-sky-800' : 'text-amber-800'} font-medium mt-0.5 flex items-center gap-1">
+        <i data-lucide="${isForcedOverride ? 'check-circle-2' : 'alert-triangle'}" class="w-3 h-3 ${isForcedOverride ? 'text-sky-600' : 'text-amber-600'} shrink-0"></i>
+        <span>${isForcedOverride && item.userToggledInclude ? 'Force-import enabled — ' : ''}${escapeHtmlText(item.overlapMatch.reason)}: "${escapeHtmlText(item.overlapMatch.tx.desc)}"</span>
+      </div>`);
+    }
+    if (effectiveDateWarning) {
+      sublines.push(`<div class="text-[10px] text-rose-700 font-medium mt-0.5 flex items-center gap-1">
+        <i data-lucide="calendar-x" class="w-3 h-3 text-rose-600 shrink-0"></i>
+        <span>${escapeHtmlText(effectiveDateWarning)}</span>
+      </div>`);
+    }
+    if (decWarn) {
+      sublines.push(`<div class="text-[10px] text-rose-700 font-medium mt-0.5 flex items-center gap-1">
+        <i data-lucide="alert-octagon" class="w-3 h-3 text-rose-600 shrink-0"></i>
+        <span>${escapeHtmlText(decWarn)}</span>
+      </div>`);
+    }
 
     return `
     <tr class="${rowClass}">
-      <td class="py-1.5 pr-1.5 whitespace-nowrap">
+      <td class="py-1.5 pr-1.5 whitespace-nowrap align-top">
         <div class="flex items-center gap-1.5">
           <input type="checkbox" ${checkedAttr} onchange="updateScannedItem(${index}, 'includeInImport', this.checked)" title="Include in import" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
-          <input type="date" value="${item.date || getTodayISO()}" onchange="updateScannedItem(${index}, 'date', this.value)" class="px-1.5 py-1 border border-slate-200 rounded bg-white text-[11px]">
+          <input type="date" value="${item.date || getTodayISO()}" onchange="updateScannedItem(${index}, 'date', this.value)" class="px-1.5 py-1 border ${effectiveDateWarning ? 'border-rose-400 bg-rose-50' : 'border-slate-200 bg-white'} rounded text-[11px]">
         </div>
       </td>
-      <td class="py-1.5 pr-1.5">
+      <td class="py-1.5 pr-1.5 align-top">
         <input type="text" value="${escapeHtmlText(item.desc)}" onchange="updateScannedItem(${index}, 'desc', this.value)" class="w-full min-w-[130px] px-2 py-1 border border-slate-200 rounded bg-white text-xs">
-        ${matchSubline}
+        ${sublines.join('')}
       </td>
-      <td class="py-1.5 pr-1.5">
+      <td class="py-1.5 pr-1.5 align-top">
         <div class="flex items-center gap-1">
           <select onchange="updateScannedItem(${index}, 'category', this.value)" class="px-1.5 py-1 border border-slate-200 rounded bg-white text-[11px]">
             ${CATEGORIES.map(c => `<option value="${escapeHtmlText(c)}" ${c === item.category ? 'selected' : ''}>${escapeHtmlText(c)}</option>`).join('')}
@@ -1129,16 +1427,19 @@ function renderScannedItems() {
           ${item.categorySource === 'gemini' ? '<span title="Suggested by Gemini AI" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">AI</span>' : ''}
         </div>
       </td>
-      <td class="py-1.5 pr-1.5">
+      <td class="py-1.5 pr-1.5 align-top">
         <select onchange="updateScannedItem(${index}, 'type', this.value)" class="px-1.5 py-1 border border-slate-200 rounded bg-white text-[11px] font-medium ${item.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}">
           <option value="expense" ${item.type === 'expense' ? 'selected' : ''}>Expense</option>
           <option value="income" ${item.type === 'income' ? 'selected' : ''}>Income</option>
         </select>
       </td>
-      <td class="py-1.5 pr-1 text-right">
-        <input type="number" step="0.01" value="${item.amount}" onchange="updateScannedItem(${index}, 'amount', parseFloat(this.value))" class="w-20 px-1.5 py-1 border border-slate-200 rounded bg-white text-xs text-right font-semibold">
+      <td class="py-1.5 pr-1 text-right align-top whitespace-nowrap">
+        <div class="inline-flex items-center gap-1 justify-end">
+          ${confBadge}
+          <input type="number" step="0.01" value="${item.amount}" onchange="updateScannedItem(${index}, 'amount', parseFloat(this.value))" class="w-20 px-1.5 py-1 border ${decWarn || conf === 'low' ? 'border-rose-400 bg-rose-50' : 'border-slate-200 bg-white'} rounded text-xs text-right font-semibold">
+        </div>
       </td>
-      <td class="py-1.5 text-center">
+      <td class="py-1.5 text-center align-top">
         <button type="button" onclick="removeScannedItem(${index})" aria-label="Remove scanned item ${escapeHtmlText(item.desc)}" class="text-slate-400 hover:text-rose-600 p-1" title="Remove">
           <i data-lucide="x-circle" class="w-4 h-4 inline"></i>
         </button>
@@ -1152,7 +1453,31 @@ function renderScannedItems() {
   const incTotal = activeItems.filter(i => i.type === 'income').reduce((s, i) => s + (Number(i.amount) || 0), 0);
   document.getElementById('extractedExpenseTotal').textContent = formatFJD(expTotal);
   document.getElementById('extractedIncomeTotal').textContent = formatFJD(incTotal);
-  document.getElementById('importAllBtn').disabled = activeItems.length === 0;
+
+  // Receipt total vs itemised total reconciliation banner
+  if (totalMismatchBanner && totalMismatchText) {
+    const allExpTotal = scannedItems.filter(i => i.type === 'expense').reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    if (scannedReceiptReportedTotal !== null && Math.abs(allExpTotal - scannedReceiptReportedTotal) > 0.05) {
+      const diff = allExpTotal - scannedReceiptReportedTotal;
+      const dir = diff > 0 ? 'exceeds' : 'is less than';
+      totalMismatchText.textContent = `Receipt total mismatch: Itemised sum (${formatFJD(allExpTotal)}) ${dir} printed receipt total (${formatFJD(scannedReceiptReportedTotal)}) by ${formatFJD(Math.abs(diff))}. Check for missed items, tax/rounding, or decimal errors.`;
+      totalMismatchBanner.classList.remove('hidden');
+    } else {
+      totalMismatchBanner.classList.add('hidden');
+    }
+  }
+
+  if (reviewCheckbox) {
+    reviewCheckbox.disabled = activeItems.length === 0;
+    reviewCheckbox.checked = scannerReviewConfirmed && activeItems.length > 0;
+  }
+  if (reviewLabel) {
+    reviewLabel.textContent = warningCount > 0
+      ? `I have reviewed all ${activeItems.length} selected row(s) and verified the ${warningCount} flagged date/amount warning(s).`
+      : `I have reviewed the dates, amounts, and categories for all ${activeItems.length} selected row(s).`;
+  }
+
+  updateImportButtonGate();
   lucide.createIcons();
 }
 
@@ -1180,6 +1505,21 @@ function keepAllOverlappingItems() {
 
 function updateScannedItem(idx, field, val) {
   scannedItems[idx][field] = val;
+  scannerReviewConfirmed = false;
+  if (field === 'date') {
+    const parts = String(val || '').split('-');
+    const check = parts.length === 3 ? validateIsoDateParts(parts[0], parts[1], parts[2]) : { valid: false, reason: 'Invalid format' };
+    scannedItems[idx].dateWarning = check.valid ? '' : check.reason;
+  }
+  if (field === 'amount') {
+    const amtMeta = analyzeExtractedAmount(val, String(val ?? ''), {
+      source: 'manual',
+      isReceiptItem: uploadedFileType === 'image' || uploadedFileType === 'sample_receipt',
+      desc: scannedItems[idx].desc
+    });
+    scannedItems[idx].amountConfidence = Number(val) > 0 && !amtMeta.decimalWarning ? 'high' : amtMeta.confidence;
+    scannedItems[idx].decimalWarning = amtMeta.decimalWarning;
+  }
   if (field === 'includeInImport') {
     scannedItems[idx].userToggledInclude = true;
   } else {
@@ -1195,32 +1535,51 @@ function updateDefaultChannelForRows(val) {
 
 function removeScannedItem(idx) {
   scannedItems.splice(idx, 1);
+  scannerReviewConfirmed = false;
   renderScannedItems();
 }
 
 function addBlankExtractedRow() {
   const chan = document.getElementById('scannedChannel').value || 'M-PAiSA';
-  scannedItems.push({ date: getTodayISO(), desc: 'New Item', category: 'Groceries & Market', type: 'expense', amount: 0.00, channel: chan, includeInImport: true, userToggledInclude: false });
+  scannedItems.push({
+    date: getTodayISO(),
+    dateWarning: '',
+    desc: 'New Item',
+    category: 'Groceries & Market',
+    type: 'expense',
+    amount: 0.00,
+    channel: chan,
+    amountConfidence: 'low',
+    decimalWarning: 'Zero or invalid amount — enter value',
+    includeInImport: true,
+    userToggledInclude: false
+  });
+  scannerReviewConfirmed = false;
   renderScannedItems();
 }
 
 function importAllScannedItems() {
+  if (!scannerReviewConfirmed) {
+    showToast('Please tick the mandatory review confirmation box before importing.');
+    return;
+  }
+
   // Ensure overlap evaluation reflects latest edits before importing
   evaluateScannedOverlaps();
 
   const defaultChannel = document.getElementById('scannedChannel').value || 'M-PAiSA';
   const prevTransactions = [...transactions];
   const prevRules = [...categoryRules];
+  const importedFingerprints = getImportedScanFingerprints();
   let importedCount = 0;
   let forcedCount = 0;
   const skippedRows = [];
 
-  scannedItems.forEach((item, i) => {
+  scannedItems.forEach((item) => {
     const amtNum = Number(item.amount) || 0;
     const dateStr = item.date || getTodayISO();
     const finalDesc = getCandidateImportDesc(item);
 
-    // Single source of truth: honor the review table's checkbox state
     if (item.includeInImport === false) {
       const reason = item.overlapMatch
         ? `Unchecked overlap (${item.overlapMatch.reason})`
@@ -1234,15 +1593,20 @@ function importAllScannedItems() {
       return;
     }
 
+    const dateParts = dateStr.split('-');
+    const dateCheck = dateParts.length === 3 ? validateIsoDateParts(dateParts[0], dateParts[1], dateParts[2]) : { valid: false, reason: 'Invalid date format' };
+    if (!dateCheck.valid) {
+      skippedRows.push({ desc: finalDesc, amount: amtNum, date: dateStr, reason: `Invalid date (${dateCheck.reason})` });
+      return;
+    }
+
     if (item.overlapMatch) {
       forcedCount++;
     }
 
-    // Internal M-PAiSA <-> BSP transfer detection
-    const isInternalTransfer = /(m-?paisa\s*(top\s*up|wallet)|bsp\s*to\s*m-?paisa|wallet\s*topup)/i.test(finalDesc);
+    const isInternalTransfer = /\b(m-?paisa\s*(top\s*up|wallet)|bsp\s*to\s*m-?paisa|wallet\s*topup)\b/i.test(finalDesc);
     const finalCat = isInternalTransfer ? 'Transfers & P2P' : item.category;
 
-    // Learn merchant category rule if user customized it
     const words = finalDesc.replace(/[^a-zA-Z\s]/g, '').trim().split(/\s+/).filter(w => w.length > 3);
     if (words.length > 0 && !categoryRules.some(r => finalDesc.toLowerCase().includes(r.keyword.toLowerCase()))) {
       const keyCandidate = words[0].toLowerCase();
@@ -1261,6 +1625,7 @@ function importAllScannedItems() {
       type: item.type || 'expense',
       updatedAt: new Date().toISOString()
     });
+    importedFingerprints.add(buildScanItemFingerprint(item));
     importedCount++;
   });
 
@@ -1270,6 +1635,7 @@ function importAllScannedItems() {
     renderAll();
     return;
   }
+  saveImportedScanFingerprints(importedFingerprints);
   renderAll();
   closeScannerModal();
 
@@ -1286,4 +1652,6 @@ function importAllScannedItems() {
     showToast(`Imported all ${importedCount} item(s)${forcedNote}`);
   }
   scannedItems = [];
+  scannedReceiptReportedTotal = null;
+  scannerReviewConfirmed = false;
 }

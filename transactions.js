@@ -39,6 +39,7 @@ function saveInlineEdit(id) {
   }
 
   const prevTx = { ...transactions[txIndex] };
+  deletedTransactions = deletedTransactions.filter(d => d && String(d.id) !== String(id));
   transactions[txIndex] = {
     ...transactions[txIndex],
     date: dateVal,
@@ -146,7 +147,7 @@ function renderTransactionsTable() {
 function recordTransactionTombstone(tx, deletedAtIso = new Date().toISOString()) {
   if (!tx || tx.id === undefined || tx.id === null) return;
   const compKey = `${tx.date}|${Number(tx.amount || 0).toFixed(2)}|${tx.type || 'expense'}|${String(tx.desc || '').trim().toLowerCase()}`;
-  const existingIdx = deletedTransactions.findIndex(d => d && d.id === tx.id);
+  const existingIdx = deletedTransactions.findIndex(d => d && String(d.id) === String(tx.id));
   const entry = {
     id: tx.id,
     deletedAt: deletedAtIso,

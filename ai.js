@@ -262,6 +262,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
 }
 
 const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.8-flash-lite',
   'gemini-3.8-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite'
@@ -374,7 +375,7 @@ async function runFinancialAudit() {
   if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
   if (statusText) {
     statusText.textContent = apiKey
-      ? 'Sending aggregated FJD ledger totals to Gemini 3.8 Flash...'
+      ? 'Sending aggregated FJD ledger totals to Gemini 3.8 Flash-Lite...'
       : 'Running local data-driven audit (add a Gemini API key above for AI coaching)...';
   }
   if (statusMeta) statusMeta.textContent = `Started at ${timeStr}`;
@@ -390,10 +391,7 @@ async function runFinancialAudit() {
     try {
       const systemInstruction = `You are VitiAI, a sharp, practical personal finance advisor for someone living in Fiji (currency: FJD, local platforms: M-PAiSA, BSP, ANZ, EFL, Digicel, UTOF). Analyze the provided monthly ledger summary JSON and return ONLY valid JSON matching this schema: {"insights": [{"title": "Short specific headline with FJD figure", "icon": "one of: trending-up, alert-triangle, alert-circle, pie-chart, store, smartphone, wallet, sparkles, shield-check, target, scissors", "tone": "one of: emerald, rose, amber, blue, purple", "body": "2-3 concise, concrete sentences referencing the exact FJD amounts, categories, merchants, or budget variances in the data."}]}. Provide 4 to 6 distinct, high-value insights—no generic filler.`;
 
-      const userMessage = `${focusPrompt ? `USER FOCUS QUESTION: ${focusPrompt}
-
-` : ''}AGGREGATED LEDGER SUMMARY (FJD):
-${JSON.stringify(digest, null, 2)}`;
+      const userMessage = `${focusPrompt ? `USER FOCUS QUESTION: ${focusPrompt}\n\n` : ''}AGGREGATED LEDGER SUMMARY (FJD):\n${JSON.stringify(digest, null, 2)}`;
 
       const { data, modelUsed } = await callGeminiWithFallback({
         apiKey,
@@ -479,7 +477,7 @@ ${JSON.stringify(payloadItems)}`;
   const { data } = await callGeminiWithFallback({
     apiKey,
     timeoutMs: 20000,
-    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'],
+    models: ['gemini-3.8-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
     body: {
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
