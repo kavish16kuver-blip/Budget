@@ -55,6 +55,8 @@ function updateVaultBadgeUI() {
   if (window.lucide) lucide.createIcons();
 }
 
+let isUnlockingVault = false;
+
 function openVaultModal(forceLockScreen = false) {
   const modal = document.getElementById('vaultModal');
   const statusBox = document.getElementById('vaultStatusBox');
@@ -67,6 +69,7 @@ function openVaultModal(forceLockScreen = false) {
   if (!modal) return;
 
   const isUnlocked = Boolean(window.VitiCrypto && window.VitiCrypto.isUnlocked());
+  if (isUnlockingVault && isUnlocked) return;
   const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
 
   if (input) input.value = '';
@@ -132,8 +135,9 @@ function confirmResetVault() {
 
 function closeVaultModal() {
   const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
+  const hasRemoteLocked = typeof pendingLockedRemoteEnvelope !== 'undefined' && Boolean(pendingLockedRemoteEnvelope);
   const isUnlocked = Boolean(window.VitiCrypto && window.VitiCrypto.isUnlocked());
-  if (hasVault && !isUnlocked) {
+  if ((hasVault || hasRemoteLocked) && !isUnlocked) {
     showToast('Unlock your vault first to access encrypted data');
     return;
   }
@@ -157,6 +161,7 @@ async function handleVaultPasscodeSubmit(event) {
   const wasAlreadyUnlocked = window.VitiCrypto.isUnlocked();
   const remoteEnvelope = (typeof pendingLockedRemoteEnvelope !== 'undefined') ? pendingLockedRemoteEnvelope : null;
 
+  isUnlockingVault = true;
   try {
     if (hasVault && !wasAlreadyUnlocked) {
       // Unlock existing encrypted local vault
@@ -165,6 +170,7 @@ async function handleVaultPasscodeSubmit(event) {
       const decrypted = await window.VitiCrypto.decryptPayload(raw);
       applyPlaintextStateSnapshot(decrypted);
       purgePlaintextStorageKeys();
+      if (typeof pendingLockedRemoteEnvelope !== 'undefined') pendingLockedRemoteEnvelope = null;
       document.getElementById('vaultModal')?.classList.add('hidden');
       if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
       updateVaultBadgeUI();
@@ -176,11 +182,7 @@ async function handleVaultPasscodeSubmit(event) {
         await pullCloudStateToLocal('startup');
       }
     } else if (!hasVault && !wasAlreadyUnlocked && remoteEnvelope) {
-      // First unlock on THIS device, but Supabase already holds an encrypted
-      // snapshot from another device. Adopt that envelope's salt/iterations
-      // instead of minting a new one, so the same passcode re-derives the
-      // SAME key the other device used — then mirror it into a local vault
-      // here so this device has its own copy from now on.
+      // First unlock on THIS device, adopting the remote envelope's salt/iterations
       await window.VitiCrypto.unlockWithPasscode(pass, remoteEnvelope.saltB64, remoteEnvelope.iterations);
       const decrypted = await window.VitiCrypto.decryptPayload(remoteEnvelope);
       applyPlaintextStateSnapshot(decrypted);
@@ -197,10 +199,11 @@ async function handleVaultPasscodeSubmit(event) {
       if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
         await pullCloudStateToLocal('startup');
       }
-    } else {
-      // Enable vault for the first time (nothing encrypted anywhere yet) OR re-key an already unlocked vault
+    } else if (wasAlreadyUnlocked || (!hasVault && !remoteEnvelope)) {
+      // Enable vault for the first time OR re-key an already unlocked vault
       await window.VitiCrypto.unlockWithPasscode(pass);
       await persistEncryptedVaultSnapshot();
+      if (typeof pendingLockedRemoteEnvelope !== 'undefined') pendingLockedRemoteEnvelope = null;
       document.getElementById('vaultModal')?.classList.add('hidden');
       if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
       updateVaultBadgeUI();
@@ -208,19 +211,29 @@ async function handleVaultPasscodeSubmit(event) {
       if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pushLocalStateToCloud === 'function') {
         await pushLocalStateToCloud(true, true);
       }
+    } else {
+      throw new Error('Vault state could not be verified — try unlocking again.');
     }
   } catch (err) {
+    if (!wasAlreadyUnlocked && window.VitiCrypto) {
+      window.VitiCrypto.lock();
+    }
     console.error('Vault unlock/enable error:', err);
-    // AES-GCM's own auth-tag check fails with this specific error when the
-    // key is simply wrong — that really does mean "wrong passcode". Anything
-    // else is a different failure, and saying "incorrect passcode" for it
-    // would hide what's actually broken, so show the real message instead.
-    const isKeyMismatch = err && (err.name === 'OperationError' || /tag|cipher|decrypt/i.test(String(err.name || '')));
+    const isKeyMismatch = Boolean(
+      err && (
+        err.isKeyMismatch ||
+        err.name === 'VaultKeyMismatchError' ||
+        err.name === 'OperationError' ||
+        /tag|cipher|decrypt/i.test(String(err.name || ''))
+      )
+    );
     if (isKeyMismatch) {
       showToast('Incorrect vault passcode');
     } else {
       showToast('Vault error (not a passcode mismatch): ' + (err && err.message ? err.message : String(err)));
     }
+  } finally {
+    isUnlockingVault = false;
   }
 }
 

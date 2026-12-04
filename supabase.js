@@ -685,9 +685,8 @@ async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, tr
     return;
   }
   if (unwrapped.status === 'wrong_key') {
-    setSyncIndicatorState('error', 'Vault passcode does not match encrypted cloud snapshot.');
-    showToast('Wrong vault passcode for encrypted cloud data — unlock with matching passcode');
-    if (typeof openVaultModal === 'function') openVaultModal(true);
+    setSyncIndicatorState('error', 'Cloud snapshot encrypted with a different vault key/salt. Open Cloud Sync to push local vault.');
+    showToast('Cloud snapshot uses a different vault key — local vault stays unlocked');
     return;
   }
   if (unwrapped.status !== 'ok' || !unwrapped.payload) return;
@@ -976,6 +975,9 @@ async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
   }
 
   syncPushQueuePromise = syncPushQueuePromise.then(async () => {
+    if (typeof pendingVaultPersistPromise !== 'undefined') {
+      await pendingVaultPersistPromise.catch(() => {});
+    }
     isSyncPushInFlight = true;
     setSyncIndicatorState('syncing', 'Checking version & uploading ledger...');
     try {
@@ -995,13 +997,20 @@ async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
       let remoteUnwrappedPayload = null;
       if (currentRemote && currentRemote.payload) {
         const unwrapped = await unwrapIncomingCloudPayload(currentRemote.payload);
-        if (unwrapped.status === 'locked' || unwrapped.status === 'wrong_key') {
-          if (unwrapped.status === 'locked') {
-            pendingLockedRemoteEnvelope = currentRemote.payload;
-          }
-          setSyncIndicatorState('vault_locked', 'Cloud row is encrypted; unlock vault with matching passcode.');
+        if (unwrapped.status === 'locked') {
+          pendingLockedRemoteEnvelope = currentRemote.payload;
+          setSyncIndicatorState('vault_locked', 'Cloud row is encrypted; unlock vault before syncing.');
           if (typeof openVaultModal === 'function') openVaultModal(true);
           return;
+        }
+        if (unwrapped.status === 'wrong_key') {
+          if (!forceOverwrite) {
+            setSyncIndicatorState('error', 'Cloud row encrypted with an older/different vault key. Click "Push Now" in Cloud Sync to overwrite.');
+            if (notify) showToast('Cloud snapshot uses a different vault key — use Push Now to overwrite');
+            return;
+          }
+          // When forceOverwrite is true (e.g., after re-keying or explicit push), allow overwriting the stale cloud envelope
+          remoteUnwrappedPayload = null;
         }
         remoteUnwrappedPayload = unwrapped.payload;
       }

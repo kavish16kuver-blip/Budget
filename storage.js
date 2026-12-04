@@ -215,13 +215,21 @@ function hasEncryptedLocalVault() {
   }
 }
 
-async function persistEncryptedVaultSnapshot() {
-  if (!window.VitiCrypto || !window.VitiCrypto.isUnlocked()) return false;
-  const envelope = await window.VitiCrypto.encryptPayload(getPlaintextStateSnapshot());
-  localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(envelope));
-  purgePlaintextStorageKeys();
-  localStorage.setItem('vl_data_version', String(dataVersion));
-  return true;
+let pendingVaultPersistPromise = Promise.resolve();
+
+function persistEncryptedVaultSnapshot() {
+  if (!window.VitiCrypto || !window.VitiCrypto.isUnlocked()) return Promise.resolve(false);
+  pendingVaultPersistPromise = pendingVaultPersistPromise
+    .catch(() => {})
+    .then(async () => {
+      if (!window.VitiCrypto || !window.VitiCrypto.isUnlocked()) return false;
+      const envelope = await window.VitiCrypto.encryptPayload(getPlaintextStateSnapshot());
+      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(envelope));
+      purgePlaintextStorageKeys();
+      localStorage.setItem('vl_data_version', String(dataVersion));
+      return true;
+    });
+  return pendingVaultPersistPromise;
 }
 
 function updateSaveStatusBanner(failed) {

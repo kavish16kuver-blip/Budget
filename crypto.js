@@ -109,7 +109,16 @@
     if (!envelope || !envelope.iv || !envelope.ct) throw new Error('Invalid encrypted envelope.');
     const iv = base64ToBytes(envelope.iv);
     const ct = base64ToBytes(envelope.ct);
-    const plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, _cryptoKey, ct);
+    let plainBuffer;
+    try {
+      plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, _cryptoKey, ct);
+    } catch (err) {
+      const wrapped = new Error('Incorrect vault passcode (AES-GCM authentication failed).');
+      wrapped.name = 'VaultKeyMismatchError';
+      wrapped.isKeyMismatch = true;
+      wrapped.cause = err;
+      throw wrapped;
+    }
     return JSON.parse(new TextDecoder().decode(plainBuffer));
   }
 
