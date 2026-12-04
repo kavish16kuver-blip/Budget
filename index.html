@@ -971,6 +971,23 @@ alter publication supabase_realtime add table public.vitiledger_state;</pre>
 
       <div id="vaultStatusBox" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700"></div>
 
+      <button type="button" id="biometricUnlockBtn" onclick="handleBiometricUnlockClick()" class="hidden w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-xs">
+        <i data-lucide="fingerprint" class="w-4 h-4"></i> Unlock with Face / Fingerprint
+      </button>
+
+      <div id="biometricToggleRow" class="hidden flex items-center justify-between gap-2 text-xs p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+        <span class="text-slate-600 flex items-center gap-1.5"><i data-lucide="fingerprint" class="w-3.5 h-3.5"></i> <span id="biometricStatusLabel">Face/Fingerprint unlock</span></span>
+        <button type="button" id="biometricToggleBtn" onclick="handleBiometricToggleClick()" class="text-emerald-700 hover:text-emerald-900 font-semibold underline">Enable</button>
+      </div>
+
+      <div id="biometricEnrollBox" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+        <p class="text-[11px] text-slate-600">Re-enter your passcode once to turn this on for this device.</p>
+        <div class="flex items-center gap-2">
+          <input type="password" id="biometricEnrollPasscodeInput" placeholder="Vault passcode" autocapitalize="off" autocorrect="off" spellcheck="false" class="flex-1 px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
+          <button type="button" onclick="handleEnableBiometricSubmit()" class="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">Enable</button>
+        </div>
+      </div>
+
       <form onsubmit="handleVaultPasscodeSubmit(event)" class="space-y-3 text-xs">
         <div>
           <label class="block font-medium text-slate-700 mb-1">Vault Passcode (min 6 characters)</label>
@@ -1001,6 +1018,7 @@ alter publication supabase_realtime add table public.vitiledger_state;</pre>
   </div>
 
   <script src="crypto.js"></script>
+  <script src="biometric.js"></script>
   <script src="storage.js"></script>
   <script src="ai.js"></script>
   <script src="analytics.js"></script>

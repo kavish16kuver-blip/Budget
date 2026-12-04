@@ -122,6 +122,24 @@
     return JSON.parse(new TextDecoder().decode(plainBuffer));
   }
 
+  // Read-only check: does this passcode decrypt the given LOCAL envelope?
+  // Derives a throwaway key and never touches the live _cryptoKey, so it's
+  // safe to call even while the vault is already unlocked — e.g. to confirm
+  // a re-typed passcode before wrapping it for biometric unlock.
+  async function verifyPasscode(passcode, envelope) {
+    if (!envelope || !envelope.saltB64 || !envelope.iv || !envelope.ct) return false;
+    try {
+      const saltBytes = base64ToBytes(envelope.saltB64);
+      const key = await deriveAesKey((passcode || '').trim(), saltBytes, envelope.iterations || PBKDF2_ITERATIONS);
+      const iv = base64ToBytes(envelope.iv);
+      const ct = base64ToBytes(envelope.ct);
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function isEncryptedEnvelope(obj) {
     return Boolean(
       obj && typeof obj === 'object' &&
@@ -153,6 +171,7 @@
     lock,
     encryptPayload,
     decryptPayload,
+    verifyPasscode,
     isEncryptedEnvelope,
     scrubSensitiveTextForAI
   };

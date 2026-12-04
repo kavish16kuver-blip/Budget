@@ -99,6 +99,7 @@ function openVaultModal(forceLockScreen = false) {
     if (submitBtn) submitBtn.textContent = 'Enable Encrypted Vault';
   }
 
+  refreshBiometricUI();
   modal.classList.remove('hidden');
   if (window.lucide) lucide.createIcons();
   if (typeof activateModalFocusTrap === 'function') activateModalFocusTrap('vaultModal');
@@ -145,6 +146,28 @@ function closeVaultModal() {
   if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
 }
 
+// Shared by the passcode form AND biometric unlock: given a passcode that's
+// already known (typed, or decrypted via WebAuthn), finish unlocking an
+// EXISTING local encrypted vault and refresh the UI.
+async function completeLocalVaultUnlock(pass) {
+  const raw = JSON.parse(localStorage.getItem(VAULT_STORAGE_KEY));
+  await window.VitiCrypto.unlockWithPasscode(pass, raw.saltB64, raw.iterations);
+  const decrypted = await window.VitiCrypto.decryptPayload(raw);
+  applyPlaintextStateSnapshot(decrypted);
+  purgePlaintextStorageKeys();
+  if (typeof pendingLockedRemoteEnvelope !== 'undefined') pendingLockedRemoteEnvelope = null;
+  document.getElementById('vaultModal')?.classList.add('hidden');
+  if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
+  updateVaultBadgeUI();
+  if (typeof populateCategoryDropdowns === 'function') populateCategoryDropdowns();
+  if (typeof populateMonthFilterDropdown === 'function') populateMonthFilterDropdown();
+  if (typeof renderAll === 'function') renderAll();
+  showToast('Vault unlocked & ledger decrypted');
+  if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
+    await pullCloudStateToLocal('startup');
+  }
+}
+
 async function handleVaultPasscodeSubmit(event) {
   event.preventDefault();
   const pass = document.getElementById('vaultPasscodeInput')?.value || '';
@@ -165,22 +188,7 @@ async function handleVaultPasscodeSubmit(event) {
   try {
     if (hasVault && !wasAlreadyUnlocked) {
       // Unlock existing encrypted local vault
-      const raw = JSON.parse(localStorage.getItem(VAULT_STORAGE_KEY));
-      await window.VitiCrypto.unlockWithPasscode(pass, raw.saltB64, raw.iterations);
-      const decrypted = await window.VitiCrypto.decryptPayload(raw);
-      applyPlaintextStateSnapshot(decrypted);
-      purgePlaintextStorageKeys();
-      if (typeof pendingLockedRemoteEnvelope !== 'undefined') pendingLockedRemoteEnvelope = null;
-      document.getElementById('vaultModal')?.classList.add('hidden');
-      if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
-      updateVaultBadgeUI();
-      if (typeof populateCategoryDropdowns === 'function') populateCategoryDropdowns();
-      if (typeof populateMonthFilterDropdown === 'function') populateMonthFilterDropdown();
-      if (typeof renderAll === 'function') renderAll();
-      showToast('Vault unlocked & ledger decrypted');
-      if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
-        await pullCloudStateToLocal('startup');
-      }
+      await completeLocalVaultUnlock(pass);
     } else if (!hasVault && !wasAlreadyUnlocked && remoteEnvelope) {
       // First unlock on THIS device, adopting the remote envelope's salt/iterations
       await window.VitiCrypto.unlockWithPasscode(pass, remoteEnvelope.saltB64, remoteEnvelope.iterations);
@@ -234,6 +242,102 @@ async function handleVaultPasscodeSubmit(event) {
     }
   } finally {
     isUnlockingVault = false;
+  }
+}
+
+// --- FACE/FINGERPRINT (WEBAUTHN) UNLOCK — see biometric.js for the crypto ---
+async function refreshBiometricUI() {
+  const unlockBtn = document.getElementById('biometricUnlockBtn');
+  const toggleRow = document.getElementById('biometricToggleRow');
+  if (!unlockBtn && !toggleRow) return; // modal markup not present
+
+  if (!window.VitiBiometric) {
+    unlockBtn?.classList.add('hidden');
+    toggleRow?.classList.add('hidden');
+    return;
+  }
+
+  const toggleBtn = document.getElementById('biometricToggleBtn');
+  const statusLabel = document.getElementById('biometricStatusLabel');
+  const enrollBox = document.getElementById('biometricEnrollBox');
+  const isUnlocked = Boolean(window.VitiCrypto && window.VitiCrypto.isUnlocked());
+  const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
+  const [platformOk, enrolled] = await Promise.all([
+    window.VitiBiometric.isPlatformAuthenticatorAvailable(),
+    window.VitiBiometric.hasBiometricUnlock()
+  ]);
+
+  // Lock screen: one-tap unlock button, only once biometrics are enrolled.
+  if (unlockBtn) {
+    unlockBtn.classList.toggle('hidden', !(hasVault && !isUnlocked && enrolled && platformOk));
+  }
+
+  // Unlocked view: offer to turn biometrics on/off, only where it could work.
+  if (toggleRow) {
+    const showToggle = isUnlocked && platformOk;
+    toggleRow.classList.toggle('hidden', !showToggle);
+    if (showToggle && toggleBtn && statusLabel) {
+      toggleBtn.textContent = enrolled ? 'Turn Off' : 'Enable';
+      statusLabel.textContent = enrolled ? 'Face/Fingerprint unlock is on for this device' : 'Face/Fingerprint unlock';
+    }
+    if (!showToggle || enrolled) enrollBox?.classList.add('hidden');
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+async function handleBiometricUnlockClick() {
+  if (!window.VitiBiometric || isUnlockingVault) return;
+  isUnlockingVault = true;
+  try {
+    const pass = await window.VitiBiometric.unlock();
+    await completeLocalVaultUnlock(pass);
+  } catch (err) {
+    console.error('Biometric unlock error:', err);
+    showToast(err && err.name === 'NotAllowedError' ? 'Biometric prompt cancelled' : (err && err.message) || 'Biometric unlock failed — use your passcode');
+  } finally {
+    isUnlockingVault = false;
+  }
+}
+
+async function handleBiometricToggleClick() {
+  if (!window.VitiBiometric) return;
+  const enrolled = await window.VitiBiometric.hasBiometricUnlock();
+  if (enrolled) {
+    if (!confirm('Turn off Face/Fingerprint unlock on this device? You can re-enable it anytime with your passcode.')) return;
+    await window.VitiBiometric.disable();
+    await refreshBiometricUI();
+    showToast('Biometric unlock turned off for this device');
+  } else {
+    document.getElementById('biometricEnrollBox')?.classList.remove('hidden');
+    setTimeout(() => document.getElementById('biometricEnrollPasscodeInput')?.focus(), 30);
+  }
+}
+
+async function handleEnableBiometricSubmit() {
+  const input = document.getElementById('biometricEnrollPasscodeInput');
+  const pass = (input?.value || '').trim();
+  if (!pass) { showToast('Enter your vault passcode'); return; }
+  if (!window.VitiBiometric || !window.VitiCrypto) { showToast('Still loading — try again in a second'); return; }
+
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem(VAULT_STORAGE_KEY)); } catch (e) { raw = null; }
+  if (!raw) { showToast('No local encrypted vault found on this device yet'); return; }
+
+  try {
+    // Confirm the re-typed passcode is actually correct BEFORE wrapping it —
+    // verifyPasscode is read-only and never touches the live unlocked key,
+    // so a typo here can't disturb the current session.
+    const ok = await window.VitiCrypto.verifyPasscode(pass, raw);
+    if (!ok) { showToast('Incorrect vault passcode'); return; }
+
+    await window.VitiBiometric.enroll(pass);
+    if (input) input.value = '';
+    document.getElementById('biometricEnrollBox')?.classList.add('hidden');
+    await refreshBiometricUI();
+    showToast('Face/Fingerprint unlock enabled on this device');
+  } catch (err) {
+    console.error('Enable biometric unlock failed:', err);
+    showToast((err && err.message) || 'Could not enable biometric unlock');
   }
 }
 
