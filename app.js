@@ -197,7 +197,7 @@ async function handleVaultPasscodeSubmit(event) {
       if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
         await pullCloudStateToLocal('startup');
       }
-    } else if (wasAlreadyUnlocked || (!hasVault && !remoteEnvelope)) {
+    } else {
       // Enable vault for the first time (nothing encrypted anywhere yet) OR re-key an already unlocked vault
       await window.VitiCrypto.unlockWithPasscode(pass);
       await persistEncryptedVaultSnapshot();
@@ -208,13 +208,8 @@ async function handleVaultPasscodeSubmit(event) {
       if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pushLocalStateToCloud === 'function') {
         await pushLocalStateToCloud(true, true);
       }
-    } else {
-      throw new Error('Vault state could not be verified — try unlocking again.');
     }
   } catch (err) {
-    if (!wasAlreadyUnlocked && window.VitiCrypto) {
-      window.VitiCrypto.lock();
-    }
     console.error('Vault unlock/enable error:', err);
     // AES-GCM's own auth-tag check fails with this specific error when the
     // key is simply wrong — that really does mean "wrong passcode". Anything
