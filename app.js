@@ -62,27 +62,37 @@ function openVaultModal(forceLockScreen = false) {
   const closeBtn = document.getElementById('closeVaultModalBtn');
   const submitBtn = document.getElementById('vaultSubmitBtn');
   const input = document.getElementById('vaultPasscodeInput');
+  const resetLink = document.getElementById('resetVaultLink');
+  const resetConfirmBox = document.getElementById('resetVaultConfirmBox');
   if (!modal) return;
 
   const isUnlocked = Boolean(window.VitiCrypto && window.VitiCrypto.isUnlocked());
   const hasVault = typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault();
 
   if (input) input.value = '';
+  // Always collapse any in-progress reset confirmation when the modal (re)opens.
+  resetConfirmBox?.classList.add('hidden');
 
   if (isUnlocked && !forceLockScreen) {
     statusBox.innerHTML = '<strong class="text-emerald-700">Vault Active &amp; Unlocked:</strong> Local storage and Supabase cloud payloads are end-to-end encrypted with AES-256-GCM. Plaintext keys are purged.';
     lockNowBtn?.classList.remove('hidden');
     closeBtn?.classList.remove('hidden');
+    resetLink?.classList.add('hidden');
     if (submitBtn) submitBtn.textContent = 'Change / Re-Key Passcode';
   } else if (hasVault || forceLockScreen) {
     statusBox.innerHTML = '<strong class="text-amber-700">Encrypted Vault Locked:</strong> Enter your vault passcode to decrypt your FJD ledger in memory.';
     lockNowBtn?.classList.add('hidden');
     closeBtn?.classList.add('hidden');
+    // Only a genuine LOCAL vault can be reset from here — a device that's merely
+    // showing the lock screen because of a pending remote envelope (hasVault
+    // false) has nothing local to erase.
+    if (hasVault) { resetLink?.classList.remove('hidden'); } else { resetLink?.classList.add('hidden'); }
     if (submitBtn) submitBtn.textContent = 'Unlock Vault';
   } else {
     statusBox.innerHTML = '<strong>Zero-Knowledge Encryption Off:</strong> Set a passcode to encrypt your ledger locally (<code>vl_encrypted_vault_v1</code>) and end-to-end in Supabase before upload.';
     lockNowBtn?.classList.add('hidden');
     closeBtn?.classList.remove('hidden');
+    resetLink?.classList.add('hidden');
     if (submitBtn) submitBtn.textContent = 'Enable Encrypted Vault';
   }
 
@@ -90,6 +100,34 @@ function openVaultModal(forceLockScreen = false) {
   if (window.lucide) lucide.createIcons();
   if (typeof activateModalFocusTrap === 'function') activateModalFocusTrap('vaultModal');
   setTimeout(() => input?.focus(), 40);
+}
+
+function showResetVaultConfirm() {
+  document.getElementById('resetVaultLink')?.classList.add('hidden');
+  document.getElementById('resetVaultConfirmBox')?.classList.remove('hidden');
+}
+
+function cancelResetVaultConfirm() {
+  document.getElementById('resetVaultConfirmBox')?.classList.add('hidden');
+  document.getElementById('resetVaultLink')?.classList.remove('hidden');
+}
+
+function confirmResetVault() {
+  // Irrecoverable by design: there is no key escrow, so this is the only way
+  // back in once a passcode is lost. Wipes the LOCAL encrypted vault only —
+  // see the confirmation copy for the Supabase caveat.
+  localStorage.removeItem(VAULT_STORAGE_KEY);
+  if (window.VitiCrypto) window.VitiCrypto.lock();
+  if (typeof pendingLockedRemoteEnvelope !== 'undefined') pendingLockedRemoteEnvelope = null;
+  transactions = [];
+  accounts = [];
+  budgets = {};
+  categoryRules = [];
+  deletedTransactions = [];
+  if (typeof renderAll === 'function') renderAll();
+  updateVaultBadgeUI();
+  showToast('Local encrypted vault erased — set a new passcode whenever you like');
+  openVaultModal(false);
 }
 
 function closeVaultModal() {
@@ -173,7 +211,16 @@ async function handleVaultPasscodeSubmit(event) {
     }
   } catch (err) {
     console.error('Vault unlock/enable error:', err);
-    showToast('Incorrect vault passcode or decryption failed');
+    // AES-GCM's own auth-tag check fails with this specific error when the
+    // key is simply wrong — that really does mean "wrong passcode". Anything
+    // else is a different failure, and saying "incorrect passcode" for it
+    // would hide what's actually broken, so show the real message instead.
+    const isKeyMismatch = err && (err.name === 'OperationError' || /tag|cipher|decrypt/i.test(String(err.name || '')));
+    if (isKeyMismatch) {
+      showToast('Incorrect vault passcode');
+    } else {
+      showToast('Vault error (not a passcode mismatch): ' + (err && err.message ? err.message : String(err)));
+    }
   }
 }
 
