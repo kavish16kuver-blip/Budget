@@ -1302,7 +1302,7 @@ function updateImportButtonGate() {
   if (!importBtn) return;
   const activeItems = scannedItems.filter(i => i.includeInImport !== false);
   const hasValidRows = activeItems.length > 0;
-  importBtn.disabled = !hasValidRows || !scannerReviewConfirmed;
+  importBtn.disabled = !hasValidRows;
 }
 
 function renderScannedItems() {
@@ -1559,11 +1559,6 @@ function addBlankExtractedRow() {
 }
 
 function importAllScannedItems() {
-  if (!scannerReviewConfirmed) {
-    showToast('Please tick the mandatory review confirmation box before importing.');
-    return;
-  }
-
   // Ensure overlap evaluation reflects latest edits before importing
   evaluateScannedOverlaps();
 
