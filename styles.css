@@ -1,8 +1,17 @@
+/* ==========================================
+   VitiLedger — styles.css (updated)
+   ========================================== */
+
 body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+
+/* --- Scrollbars: WebKit + Firefox --- */
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #cbd5e1 #f1f5f9; }
+
+/* --- Scanner beam --- */
 @keyframes scanLine {
   0% { top: 0%; }
   50% { top: 96%; }
@@ -16,4 +25,49 @@ body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
   background: linear-gradient(90deg, transparent, #10b981, transparent);
   box-shadow: 0 0 12px #10b981;
   animation: scanLine 2.2s infinite ease-in-out;
+}
+
+/* --- Drag & drop highlight for the scanner drop zone --- */
+#dropZone.drag-over {
+  border-color: #10b981 !important;
+  background-color: #ecfdf5 !important;
+}
+
+/* --- Reduced motion: calm the beam and other animations --- */
+@media (prefers-reduced-motion: reduce) {
+  .scanner-beam { animation: none; top: 50%; opacity: 0.6; }
+  #toast { animation: none !important; }
+}
+
+/* --- Keyboard focus visibility --- */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #10b981;
+  outline-offset: 2px;
+}
+
+/* --- Toast slide-in --- */
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+#toast { animation: toastIn 0.25s ease-out; }
+
+/* --- Privacy mask hook ---
+   Toggle by adding/removing the class on <body>. The JS already tracks
+   privacyMasked state and marks amounts with .sensitive-val. */
+.privacy-masked .sensitive-val {
+  filter: blur(6px);
+  user-select: none;
+  cursor: pointer;
+}
+.privacy-masked .sensitive-val:hover { filter: none; }
+
+/* --- Print: keep the ledger readable, hide app chrome --- */
+@media print {
+  aside, header, #toast, .nav-btn { display: none !important; }
+  main { overflow: visible !important; padding: 0 !important; }
 }

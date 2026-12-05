@@ -3,6 +3,13 @@
 // ==========================================
 
 // --- AI RECEIPT & PDF STATEMENT SCANNER ENGINE ---
+
+// --- CONCURRENCY & CANCELLATION GUARD ---
+// OCR over multi-page scanned PDFs can take minutes. Every new upload or
+// extract bumps scannerJobToken; in-flight loops check the token between
+// pages/files and bail out instead of piling up stale results.
+let scannerJobToken = 0;
+
 function openScannerModal() {
   document.getElementById('scannerModal').classList.remove('hidden');
   lucide.createIcons();
@@ -77,14 +84,16 @@ function readFileAsDataURL(file) {
   });
 }
 
-async function extractSinglePdfFile(file, fileIndex, totalFiles) {
+async function extractSinglePdfFile(file, fileIndex, totalFiles, jobToken = scannerJobToken) {
   const statusEl = document.getElementById('scanStatusText');
   const pageCountEl = document.getElementById('pdfPageCount');
   const arrayBuffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let cancelledEarly = false;
   let fullText = '';
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    if (jobToken !== scannerJobToken) { cancelledEarly = true; break; }
     const page = await pdf.getPage(pageNum);
     const textContent = await page.getTextContent();
     const rowBuckets = [];
@@ -111,6 +120,7 @@ async function extractSinglePdfFile(file, fileIndex, totalFiles) {
     let ocrPagesText = [];
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       const prefix = totalFiles > 1 ? `[File ${fileIndex + 1}/${totalFiles}] ` : '';
+      if (jobToken !== scannerJobToken) { cancelledEarly = true; break; }
       pageCountEl.textContent = `${prefix}Scanned PDF — OCR page ${pageNum} of ${pdf.numPages}...`;
       statusEl.textContent = `${prefix}Running offline Tesseract OCR on page ${pageNum} of ${pdf.numPages}...`;
       const page = await pdf.getPage(pageNum);
@@ -120,7 +130,14 @@ async function extractSinglePdfFile(file, fileIndex, totalFiles) {
       canvas.height = viewport.height;
       const ctx = canvas.getContext('2d');
       await page.render({ canvasContext: ctx, viewport }).promise;
-      const ocrRes = await Tesseract.recognize(canvas.toDataURL('image/png'), 'eng');
+      const ocrRes = await Tesseract.recognize(canvas.toDataURL('image/png'), 'eng', {
+        logger: m => {
+          if (jobToken !== scannerJobToken) return;
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            pageCountEl.textContent = `${prefix}OCR page ${pageNum}/${pdf.numPages} — ${Math.round(m.progress * 100)}%`;
+          }
+        }
+      });
       const pageText = (ocrRes?.data?.text || '').trim();
       if (pageText) {
         ocrPagesText.push(`--- Page ${pageNum} ---\n${pageText}`);
@@ -136,6 +153,7 @@ async function extractSinglePdfFile(file, fileIndex, totalFiles) {
   return {
     name: file.name,
     kind: 'pdf',
+    cancelled: cancelledEarly,
     pdfText: fullText,
     pageCount: pdf.numPages,
     channelHint: hint.channel,
@@ -153,6 +171,14 @@ async function handleFileUpload(event) {
   extractedPdfText = '';
   renderScannedItems();
   resetPreviewWrappers();
+
+  const jobToken = ++scannerJobToken;
+
+  const MAX_FILE_MB = 20;
+  const oversize = files.filter(f => f.size > MAX_FILE_MB * 1024 * 1024);
+  if (oversize.length > 0) {
+    showToast(`"${oversize[0].name}" exceeds ${MAX_FILE_MB}MB — OCR may be slow; consider a smaller photo.`);
+  }
 
   const statusEl = document.getElementById('scanStatusText');
   const pageCountEl = document.getElementById('pdfPageCount');
@@ -203,7 +229,8 @@ async function handleFileUpload(event) {
     if (isPdf) {
       pageCountEl.textContent = `Reading PDF ${i + 1} of ${files.length}: ${f.name}...`;
       try {
-        const pdfEntry = await extractSinglePdfFile(f, i, files.length);
+        const pdfEntry = await extractSinglePdfFile(f, i, files.length, jobToken);
+        if (pdfEntry.cancelled || jobToken !== scannerJobToken) return;
         uploadedFilesQueue.push(pdfEntry);
         totalPdfPages += pdfEntry.pageCount || 1;
         combinedRawLog.push(`=== ${f.name} (${pdfEntry.pageCount} pages) ===\n${(pdfEntry.pdfText || '').trim() || '[No selectable or OCR text found]'}`);
@@ -216,6 +243,7 @@ async function handleFileUpload(event) {
       pageCountEl.textContent = `Loading image ${i + 1} of ${files.length}: ${f.name}...`;
       try {
         const dataUrl = await readFileAsDataURL(f);
+        if (jobToken !== scannerJobToken) return;
         if (!uploadedImageBase64) uploadedImageBase64 = dataUrl;
         uploadedFilesQueue.push({
           name: f.name,
@@ -470,7 +498,7 @@ function analyzeExtractedAmount(amount, rawToken = '', context = {}) {
   }
 
   // Floating-point precision beyond 2 decimals
-  if (Math.round(num * 100) !== Math.round(num * 10000) / 100) {
+  if (Math.abs(num - Math.round(num * 100) / 100) > 1e-9) {
     score -= 0.25;
     warnings.push('Sub-cent precision detected — verify decimal');
   }
@@ -909,6 +937,7 @@ async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback)
 }
 
 async function processUploadedFile() {
+  const jobToken = ++scannerJobToken;
   const status = document.getElementById('scanStatusText');
   scannedItems = [];
   renderScannedItems();
@@ -998,7 +1027,14 @@ async function processUploadedFile() {
         } else if (entry.kind === 'image' && entry.base64 && window.Tesseract) {
           status.textContent = `${fileTag}Running offline Tesseract receipt OCR...`;
           try {
-            const ocrRes = await Tesseract.recognize(entry.base64, 'eng');
+            const ocrRes = await Tesseract.recognize(entry.base64, 'eng', {
+              logger: m => {
+                if (jobToken !== scannerJobToken) return;
+                if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+                  status.textContent = `${fileTag}Offline OCR — ${Math.round(m.progress * 100)}%`;
+                }
+              }
+            });
             const ocrText = (ocrRes?.data?.text || '').trim();
             ocrLogParts.push(`=== ${entry.name} (OCR) ===\n${ocrText || '[No OCR text found]'}`);
             const receiptResult = parseReceiptTextLocally(ocrText, entry.channelHint || defaultChan);
@@ -1021,6 +1057,7 @@ async function processUploadedFile() {
         }
       }
 
+      if (jobToken !== scannerJobToken) return;
       aggregatedRows.push(...fileRows);
     }
 
@@ -1302,7 +1339,11 @@ function updateImportButtonGate() {
   if (!importBtn) return;
   const activeItems = scannedItems.filter(i => i.includeInImport !== false);
   const hasValidRows = activeItems.length > 0;
-  importBtn.disabled = !hasValidRows;
+  // Enforce the review confirmation only when the checkbox exists in the DOM
+  // (older HTML without it keeps the previous behavior).
+  const reviewChk = document.getElementById('scannerReviewConfirmChk');
+  const reviewPending = reviewChk ? !reviewChk.checked : false;
+  importBtn.disabled = !hasValidRows || reviewPending;
 }
 
 function renderScannedItems() {
@@ -1649,4 +1690,50 @@ function importAllScannedItems() {
   scannedItems = [];
   scannedReceiptReportedTotal = null;
   scannerReviewConfirmed = false;
+}
+
+
+// --- DRAG & DROP UPLOAD SUPPORT ---
+// Bound programmatically so index.html needs no changes. Adds a visual
+// .drag-over hook (styled in styles.css) and funnels dropped files through
+// the same handleFileUpload pipeline as the file input.
+function handleDropZoneDragOver(e) {
+  e.preventDefault();
+  e.currentTarget.classList.add('drag-over');
+}
+
+function handleDropZoneDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+
+function handleDropZoneDrop(e) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  const files = Array.from(e.dataTransfer?.files || []);
+  if (files.length === 0) return;
+  try {
+    const dt = new DataTransfer();
+    files.forEach(f => dt.items.add(f));
+    const input = document.getElementById('receiptFileInput');
+    input.files = dt.files;
+    handleFileUpload({ target: input });
+  } catch (err) {
+    console.error('Drop upload failed:', err);
+    showToast('Could not read dropped files — use the file picker instead.');
+  }
+}
+
+function bindScannerDropZone() {
+  const dz = document.getElementById('dropZone');
+  if (!dz || dz.dataset.dropBound) return;
+  dz.dataset.dropBound = 'true';
+  dz.addEventListener('dragover', handleDropZoneDragOver);
+  dz.addEventListener('dragleave', handleDropZoneDragLeave);
+  dz.addEventListener('drop', handleDropZoneDrop);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bindScannerDropZone);
+} else {
+  bindScannerDropZone();
 }
