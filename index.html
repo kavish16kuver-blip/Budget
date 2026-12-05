@@ -129,10 +129,6 @@
             <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
             <span id="headerSyncLabel" class="hidden sm:inline">Local Only</span>
           </button>
-          <button id="privacyToggleBtn" type="button" onclick="togglePrivacyMask()" aria-label="Hide or show dollar balances" aria-pressed="false" title="Hide / Show Dollar Balances" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
-            <i id="privacyToggleIcon" data-lucide="eye" class="w-3.5 h-3.5 text-slate-600"></i>
-            <span id="privacyToggleLabel" class="hidden lg:inline">Hide Balances</span>
-          </button>
           <select id="monthFilter" onchange="handleMonthFilterChange()" class="text-xs font-medium bg-slate-100 border-0 rounded-lg px-3 py-2 text-slate-700 focus:ring-2 focus:ring-emerald-500">
             <option value="ALL">All Time</option>
           </select>
@@ -198,7 +194,7 @@
                 <span>Monthly Income</span>
                 <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="trending-up" class="w-3.5 h-3.5"></i></span>
               </div>
-              <div id="kpi-income" class="text-xl font-bold text-slate-900 sensitive-val">$0.00</div>
+              <div id="kpi-income" class="text-xl font-bold text-slate-900">$0.00</div>
               <div class="text-[11px] text-emerald-600 mt-1 font-medium">Salary & Side Income</div>
             </div>
 
@@ -207,7 +203,7 @@
                 <span>Total Expenses</span>
                 <span class="p-1.5 rounded-lg bg-rose-50 text-rose-600"><i data-lucide="trending-down" class="w-3.5 h-3.5"></i></span>
               </div>
-              <div id="kpi-expense" class="text-xl font-bold text-slate-900 sensitive-val">$0.00</div>
+              <div id="kpi-expense" class="text-xl font-bold text-slate-900">$0.00</div>
               <div id="kpi-tx-count" class="text-[11px] text-slate-400 mt-1">0 transactions logged</div>
             </div>
 
@@ -216,7 +212,7 @@
                 <span>Net Cash Flow</span>
                 <span class="p-1.5 rounded-lg bg-blue-50 text-blue-600"><i data-lucide="wallet" class="w-3.5 h-3.5"></i></span>
               </div>
-              <div id="kpi-net" class="text-xl font-bold text-slate-900 sensitive-val">$0.00</div>
+              <div id="kpi-net" class="text-xl font-bold text-slate-900">$0.00</div>
               <div id="kpi-savings-rate" class="text-[11px] text-blue-600 mt-1 font-medium">0% net retention</div>
             </div>
 
@@ -236,7 +232,7 @@
                 <span>Safe Daily Spend</span>
                 <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
               </div>
-              <div id="kpi-safe-daily" class="text-xl font-bold text-emerald-400 sensitive-val">$0.00<span class="text-xs font-normal text-slate-300">/day</span></div>
+              <div id="kpi-safe-daily" class="text-xl font-bold text-emerald-400">$0.00<span class="text-xs font-normal text-slate-300">/day</span></div>
               <div id="kpi-days-left" class="text-[11px] text-slate-400 mt-1">Remaining budget allowance</div>
             </div>
           </div>
@@ -364,17 +360,17 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div class="text-xs text-slate-500 mb-1">Total Assets (BSP, M-PAiSA, UTOF, ETFs)</div>
-              <div id="nw-total-assets" class="text-2xl font-bold text-emerald-600 sensitive-val">$0.00</div>
+              <div id="nw-total-assets" class="text-2xl font-bold text-emerald-600">$0.00</div>
               <div class="text-[11px] text-slate-400 mt-1">Cash wallets + investments</div>
             </div>
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div class="text-xs text-slate-500 mb-1">Total Liabilities / Loans</div>
-              <div id="nw-total-liabilities" class="text-2xl font-bold text-rose-600 sensitive-val">$0.00</div>
+              <div id="nw-total-liabilities" class="text-2xl font-bold text-rose-600">$0.00</div>
               <div class="text-[11px] text-slate-400 mt-1">Outstanding balances</div>
             </div>
             <div class="bg-gradient-to-br from-slate-900 to-emerald-950 text-white p-5 rounded-xl shadow-sm">
               <div class="text-xs text-emerald-300 mb-1">Net Worth (FJD)</div>
-              <div id="nw-net-worth" class="text-2xl font-bold text-white sensitive-val">$0.00</div>
+              <div id="nw-net-worth" class="text-2xl font-bold text-white">$0.00</div>
               <div class="text-[11px] text-slate-300 mt-1">Assets minus liabilities</div>
             </div>
           </div>

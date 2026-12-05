@@ -2,30 +2,6 @@
 // app.js — Application initialisation
 // ==========================================
 
-function applyPrivacyMaskUI() {
-  document.body.classList.toggle('privacy-masked', privacyMasked);
-  const icon = document.getElementById('privacyToggleIcon');
-  const label = document.getElementById('privacyToggleLabel');
-  const btn = document.getElementById('privacyToggleBtn');
-  if (icon) icon.setAttribute('data-lucide', privacyMasked ? 'eye-off' : 'eye');
-  if (label) label.textContent = privacyMasked ? 'Show Balances' : 'Hide Balances';
-  if (btn) {
-    btn.setAttribute('aria-pressed', String(privacyMasked));
-    btn.className = privacyMasked
-      ? 'flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-emerald-300 text-xs font-semibold px-2.5 py-2 rounded-lg transition'
-      : 'flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition';
-  }
-  lucide.createIcons();
-}
-
-function togglePrivacyMask() {
-  privacyMasked = !privacyMasked;
-  localStorage.setItem('vl_privacy_masked', String(privacyMasked));
-  applyPrivacyMaskUI();
-  showToast(privacyMasked ? 'Balances masked' : 'Balances visible');
-}
-
-
 // --- ZERO-KNOWLEDGE VAULT LIFECYCLE ---
 function updateVaultBadgeUI() {
   const btn = document.getElementById('vaultLockBtn');
@@ -390,7 +366,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (advKeyEl) advKeyEl.value = savedKey;
   }
   updateAdvisorEngineBadge();
-  applyPrivacyMaskUI();
   const payCycleEl = document.getElementById('payCycleMode'); if (payCycleEl) payCycleEl.value = payCycleMode;
   renderAll();
   await initVaultOnBoot();

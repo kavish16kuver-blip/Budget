@@ -17,11 +17,3 @@ body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
   box-shadow: 0 0 12px #10b981;
   animation: scanLine 2.2s infinite ease-in-out;
 }
-body.privacy-masked .sensitive-val {
-  filter: blur(7px);
-  user-select: none;
-  transition: filter 0.18s ease;
-}
-body.privacy-masked .sensitive-val:hover {
-  filter: blur(2px);
-}
