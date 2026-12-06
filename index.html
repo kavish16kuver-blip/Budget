@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>VitiLedger — Personal Finance, Budgeting & AI Receipt/Statement Scanner</title>
   <meta name="theme-color" content="#ffffff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -62,6 +62,24 @@
     }
   </script>
   <link rel="stylesheet" href="styles.css" />
+
+  <style id="viti-bottom-bar-fix">
+    html, body {
+      background-color: #f8fafc !important;
+      margin: 0;
+      padding: 0;
+    }
+    /* Match bottom area to clean neutral bar like Facebook */
+    main.flex-1 {
+      background-color: #f8fafc !important;
+      padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    #vitiBottomNav {
+      padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
+      background-color: #ffffff;
+    }
+  </style>
+
 </head>
 <body class="text-slate-800 antialiased">
   <div class="flex h-screen overflow-hidden">
@@ -1053,5 +1071,58 @@
       if (btn) btn.classList.add('hidden');
     };
   </script>
+
+  <!-- Mobile Bottom Navigation Bar (Facebook-style neutral bar) -->
+  <nav id="vitiBottomNav" aria-label="Primary mobile navigation" class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around px-1 pt-1.5 shadow-[0_-2px_10px_rgba(15,23,42,0.06)]">
+    <button type="button" onclick="switchTab('dashboard'); setActiveBottomNav('dashboard')" id="bnav-dashboard" class="bnav-btn flex flex-col items-center justify-center py-1 px-2 text-[10px] font-semibold text-emerald-600">
+      <i data-lucide="layout-dashboard" class="w-5 h-5 mb-0.5"></i>
+      <span>Home</span>
+    </button>
+    <button type="button" onclick="switchTab('transactions'); setActiveBottomNav('transactions')" id="bnav-transactions" class="bnav-btn flex flex-col items-center justify-center py-1 px-2 text-[10px] font-medium text-slate-500 hover:text-slate-800">
+      <i data-lucide="arrow-left-right" class="w-5 h-5 mb-0.5"></i>
+      <span>Ledger</span>
+    </button>
+    <button type="button" onclick="openScannerModal()" id="bnav-scan" class="bnav-btn flex flex-col items-center justify-center py-1 px-2 text-[10px] font-medium text-slate-500 hover:text-slate-800">
+      <i data-lucide="scan-line" class="w-5 h-5 mb-0.5"></i>
+      <span>Scan</span>
+    </button>
+    <button type="button" onclick="switchTab('budgets'); setActiveBottomNav('budgets')" id="bnav-budgets" class="bnav-btn flex flex-col items-center justify-center py-1 px-2 text-[10px] font-medium text-slate-500 hover:text-slate-800">
+      <i data-lucide="pie-chart" class="w-5 h-5 mb-0.5"></i>
+      <span>Budgets</span>
+    </button>
+    <button type="button" onclick="switchTab('advisor'); setActiveBottomNav('advisor')" id="bnav-advisor" class="bnav-btn flex flex-col items-center justify-center py-1 px-2 text-[10px] font-medium text-slate-500 hover:text-slate-800">
+      <i data-lucide="sparkles" class="w-5 h-5 mb-0.5"></i>
+      <span>Advisor</span>
+    </button>
+  </nav>
+
+
+  <script id="viti-bottom-nav-sync">
+    window.setActiveBottomNav = function(tabName) {
+      document.querySelectorAll('#vitiBottomNav .bnav-btn').forEach(btn => {
+        btn.classList.remove('text-emerald-600', 'font-semibold');
+        btn.classList.add('text-slate-500', 'font-medium');
+      });
+      const active = document.getElementById('bnav-' + tabName);
+      if (active) {
+        active.classList.remove('text-slate-500', 'font-medium');
+        active.classList.add('text-emerald-600', 'font-semibold');
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      if (typeof window.switchTab === 'function') {
+        const origSwitchTab = window.switchTab;
+        window.switchTab = function(tabName) {
+          origSwitchTab(tabName);
+          window.setActiveBottomNav(tabName);
+        };
+      }
+      if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        lucide.createIcons();
+      }
+    });
+  </script>
+
 </body>
 </html>
