@@ -142,14 +142,6 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
-          <button id="vaultLockBtn" type="button" onclick="openVaultModal()" title="AES-256 Encrypted Vault" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
-            <i id="vaultLockIcon" data-lucide="lock-open" class="w-3.5 h-3.5 text-slate-500"></i>
-            <span id="vaultLockLabel" class="hidden sm:inline">Vault: Off</span>
-          </button>
-          <button id="headerSyncBtn" type="button" onclick="openCloudSyncModal()" title="Turso Cloud SQLite Sync" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
-            <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
-            <span id="headerSyncLabel" class="hidden sm:inline">Local Only</span>
-          </button>
           <select id="monthFilter" onchange="handleMonthFilterChange()" class="text-xs font-medium bg-slate-100 border-0 rounded-lg px-3 py-2 text-slate-700 focus:ring-2 focus:ring-emerald-500">
             <option value="ALL">All Time</option>
           </select>
@@ -162,6 +154,16 @@
           <button onclick="openAddTxModal()" class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm transition">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             <span class="hidden sm:inline">Add Entry</span>
+          </button>
+
+          <button id="vaultLockBtn" type="button" onclick="openVaultModal()" title="AES-256 Encrypted Vault" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
+            <i id="vaultLockIcon" data-lucide="lock-open" class="w-3.5 h-3.5 text-slate-500"></i>
+            <span id="vaultLockLabel" class="hidden sm:inline">Vault: Off</span>
+          </button>
+
+          <button id="headerSyncBtn" type="button" onclick="openCloudSyncModal()" title="Turso Cloud SQLite Sync" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
+            <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="headerSyncLabel" class="hidden sm:inline">Local Only</span>
           </button>
         </div>
       </header>
