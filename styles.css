@@ -1,15 +1,51 @@
 /* ==========================================
-   VitiLedger — styles.css (updated)
+   VitiLedger — styles.css
+   "Lagoon" visual system: a deep teal-ink neutral,
+   a jade-lagoon green, a wine-clay red and a sun-gold
+   accent, replacing the default slate/emerald/rose/amber
+   Tailwind palette (the actual color values live in the
+   tailwind.config block in index.html). This file covers
+   everything those utility classes can't reach: fonts,
+   scrollbars, focus states, animation and the sidebar's
+   one piece of identity texture.
    ========================================== */
 
-body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+body {
+  font-family: 'Inter', sans-serif;
+  background-color: #F7FAFA;
+}
 
-/* --- Scrollbars: WebKit + Firefox --- */
+/* --- Headline / brand typeface, applied via the `font-display`
+   utility Tailwind generates from theme.fontFamily.display --- */
+.font-display {
+  letter-spacing: -0.01em;
+}
+
+/* --- Scrollbars: WebKit + Firefox, retinted to the ink palette --- */
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-.custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #cbd5e1 #f1f5f9; }
+.custom-scrollbar::-webkit-scrollbar-track { background: #EDF2F2; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #BCCDCA; border-radius: 9999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #90AAA6; }
+.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #BCCDCA #EDF2F2; }
+
+/* --- Sidebar identity texture: a quiet diamond lattice plus a soft
+   lagoon glow in the corner, kept close to 3.5% opacity so it reads
+   as texture on the dark panel rather than decoration. --- */
+.sidebar-pattern {
+  background-image:
+    radial-gradient(circle at 100% 0%, rgba(42, 192, 152, 0.10), transparent 60%),
+    url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2256%22%20height%3D%2256%22%3E%3Cpath%20d%3D%22M28%201%20L55%2028%20L28%2055%20L1%2028%20Z%22%20fill%3D%22none%22%20stroke%3D%22rgba%28255%2C255%2C255%2C0.035%29%22/%3E%3C/svg%3E");
+  background-repeat: no-repeat, repeat;
+}
+
+/* --- Text selection tinted to the brand --- */
+::selection { background: rgba(42, 192, 152, 0.25); color: #192A27; }
+
+/* --- Subtle hover for dynamically rendered ledger rows --- */
+#full-tx-body tr:hover,
+#recent-tx-body tr:hover {
+  background-color: #F7FAFA;
+}
 
 /* --- Scanner beam --- */
 @keyframes scanLine {
@@ -22,15 +58,15 @@ body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
   left: 0;
   right: 0;
   height: 3px;
-  background: linear-gradient(90deg, transparent, #10b981, transparent);
-  box-shadow: 0 0 12px #10b981;
+  background: linear-gradient(90deg, transparent, #2AC098, transparent);
+  box-shadow: 0 0 12px #2AC098;
   animation: scanLine 2.2s infinite ease-in-out;
 }
 
 /* --- Drag & drop highlight for the scanner drop zone --- */
 #dropZone.drag-over {
-  border-color: #10b981 !important;
-  background-color: #ecfdf5 !important;
+  border-color: #2AC098 !important;
+  background-color: #F5FCFA !important;
 }
 
 /* --- Reduced motion: calm the beam and other animations --- */
@@ -45,7 +81,7 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #10b981;
+  outline: 2px solid #1A9675;
   outline-offset: 2px;
 }
 

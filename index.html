@@ -11,23 +11,46 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Tesseract.js for scanned/image-only PDF OCR fallback -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
 <script>
     tailwind.config = {
       theme: {
         extend: {
-          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['"Space Grotesk"', 'Inter', 'sans-serif'],
+          },
           colors: {
+            slate: {
+              50:'#F7FAFA',100:'#EDF2F2',200:'#DAE4E3',300:'#BCCDCA',400:'#90AAA6',
+              500:'#658681',600:'#4A6662',700:'#364E4B',800:'#253A37',900:'#192A27',950:'#101C1A',
+            },
+            emerald: {
+              50:'#F5FCFA',100:'#E7F9F4',200:'#CEF1E7',300:'#A6E3D3',400:'#64D6B7',
+              500:'#2AC098',600:'#1A9675',700:'#156F57',800:'#114D3D',900:'#0E342A',950:'#0A211B',
+            },
+            rose: {
+              50:'#FCF5F6',100:'#F8E7EA',200:'#F0CFD3',300:'#E3A6AE',400:'#D26876',
+              500:'#B83244',600:'#8D2331',700:'#671D27',800:'#47181E',900:'#301316',950:'#1E0D10',
+            },
+            amber: {
+              50:'#FDF9F4',100:'#F9F2E6',200:'#F2E3CC',300:'#EACC9F',400:'#DFAA5B',
+              500:'#C78623',600:'#94641C',700:'#6B4B19',800:'#493415',900:'#302412',950:'#1E170D',
+            },
             brand: {
-              50: '#ecfdf5',
-              100: '#d1fae5',
-              500: '#10b981',
-              600: '#059669',
-              700: '#047857',
-              900: '#064e3b',
-            }
-          }
+              50:'#F5FCFA',100:'#E7F9F4',200:'#CEF1E7',300:'#A6E3D3',400:'#64D6B7',
+              500:'#2AC098',600:'#1A9675',700:'#156F57',800:'#114D3D',900:'#0E342A',
+            },
+          },
+          boxShadow: {
+            sm: '0 1px 2px 0 rgba(16,32,30,0.07)',
+            DEFAULT: '0 1px 3px 0 rgba(16,32,30,0.09), 0 1px 2px -1px rgba(16,32,30,0.07)',
+            md: '0 4px 10px -2px rgba(16,32,30,0.11), 0 2px 4px -2px rgba(16,32,30,0.07)',
+            lg: '0 10px 22px -6px rgba(16,32,30,0.14), 0 4px 8px -4px rgba(16,32,30,0.08)',
+            xl: '0 18px 36px -10px rgba(16,32,30,0.18), 0 6px 12px -6px rgba(16,32,30,0.08)',
+            '2xl': '0 24px 56px -12px rgba(16,32,30,0.30)',
+          },
         }
       }
     }
@@ -37,13 +60,13 @@
 <body class="text-slate-800 antialiased">
   <div class="flex h-screen overflow-hidden">
     <!-- Sidebar Navigation -->
-    <aside class="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-white">
+    <aside class="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-white sidebar-pattern">
       <div class="flex items-center gap-3 px-6 py-5 border-b border-slate-800">
         <div class="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
           <i data-lucide="wallet" class="w-5 h-5 text-white"></i>
         </div>
         <div>
-          <h1 class="font-bold text-lg tracking-tight leading-none">VitiLedger</h1>
+          <h1 class="font-display font-bold text-xl tracking-tight leading-none">VitiLedger</h1>
           <span class="text-[11px] text-emerald-400 font-medium tracking-wider uppercase">Fiji Finance Pro</span>
         </div>
       </div>
@@ -113,7 +136,7 @@
             <i data-lucide="menu" class="w-5 h-5"></i>
           </button>
           <div>
-            <h2 id="page-title" class="text-lg font-bold text-slate-900">Executive Dashboard</h2>
+            <h2 id="page-title" class="font-display text-lg font-bold text-slate-900">Executive Dashboard</h2>
             <p class="text-xs text-slate-500 hidden sm:block" id="current-month-label">Cash Flow &amp; Budget Health</p>
           </div>
         </div>
@@ -187,39 +210,39 @@
         <section id="tab-dashboard" class="space-y-6">
           <!-- KPI Strip -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 border-l-[3px] border-l-emerald-500 shadow-sm">
               <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span>Monthly Income</span>
                 <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="trending-up" class="w-3.5 h-3.5"></i></span>
               </div>
-              <div id="kpi-income" class="text-xl font-bold text-slate-900">$0.00</div>
+              <div id="kpi-income" class="font-display text-xl font-bold text-slate-900 tabular-nums">$0.00</div>
               <div class="text-[11px] text-emerald-600 mt-1 font-medium">Salary & Side Income</div>
             </div>
 
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 border-l-[3px] border-l-rose-500 shadow-sm">
               <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span>Total Expenses</span>
                 <span class="p-1.5 rounded-lg bg-rose-50 text-rose-600"><i data-lucide="trending-down" class="w-3.5 h-3.5"></i></span>
               </div>
-              <div id="kpi-expense" class="text-xl font-bold text-slate-900">$0.00</div>
+              <div id="kpi-expense" class="font-display text-xl font-bold text-slate-900 tabular-nums">$0.00</div>
               <div id="kpi-tx-count" class="text-[11px] text-slate-400 mt-1">0 transactions logged</div>
             </div>
 
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 border-l-[3px] border-l-blue-500 shadow-sm">
               <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span>Net Cash Flow</span>
                 <span class="p-1.5 rounded-lg bg-blue-50 text-blue-600"><i data-lucide="wallet" class="w-3.5 h-3.5"></i></span>
               </div>
-              <div id="kpi-net" class="text-xl font-bold text-slate-900">$0.00</div>
+              <div id="kpi-net" class="font-display text-xl font-bold text-slate-900 tabular-nums">$0.00</div>
               <div id="kpi-savings-rate" class="text-[11px] text-blue-600 mt-1 font-medium">0% net retention</div>
             </div>
 
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 border-l-[3px] border-l-amber-500 shadow-sm">
               <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span>Budget Used</span>
                 <span class="p-1.5 rounded-lg bg-amber-50 text-amber-600"><i data-lucide="pie-chart" class="w-3.5 h-3.5"></i></span>
               </div>
-              <div id="kpi-budget-pct" class="text-xl font-bold text-slate-900">0%</div>
+              <div id="kpi-budget-pct" class="font-display text-xl font-bold text-slate-900 tabular-nums">0%</div>
               <div class="w-full bg-slate-100 h-1.5 rounded-full mt-2 overflow-hidden">
                 <div id="kpi-budget-bar" class="bg-emerald-500 h-full rounded-full transition-all" style="width: 0%"></div>
               </div>
@@ -230,7 +253,7 @@
                 <span>Safe Daily Spend</span>
                 <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
               </div>
-              <div id="kpi-safe-daily" class="text-xl font-bold text-emerald-400">$0.00<span class="text-xs font-normal text-slate-300">/day</span></div>
+              <div id="kpi-safe-daily" class="font-display text-xl font-bold text-emerald-400 tabular-nums">$0.00<span class="text-xs font-normal text-slate-300">/day</span></div>
               <div id="kpi-days-left" class="text-[11px] text-slate-400 mt-1">Remaining budget allowance</div>
             </div>
           </div>
@@ -238,7 +261,7 @@
           <!-- Charts Row -->
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <h3 class="text-sm font-semibold text-slate-800 mb-4">Spending by Category</h3>
+              <h3 class="font-display text-sm font-semibold text-slate-800 mb-4">Spending by Category</h3>
               <div class="h-60 relative flex items-center justify-center">
                 <canvas id="categoryChart"></canvas>
               </div>
@@ -247,7 +270,7 @@
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm lg:col-span-2">
               <div class="flex items-center justify-between gap-2 mb-4">
                 <div>
-                  <h3 class="text-sm font-semibold text-slate-800">6-Month Income vs. Expense Trend</h3>
+                  <h3 class="font-display text-sm font-semibold text-slate-800">6-Month Income vs. Expense Trend</h3>
                   <p id="cashflowWindowLabel" class="text-[11px] text-slate-400">Live ledger tracking • FJD ($)</p>
                 </div>
                 <span class="text-xs text-slate-400">FJD ($)</span>
@@ -262,7 +285,7 @@
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm lg:col-span-2">
               <div class="flex items-center justify-between mb-4">
-                <h3 class="text-sm font-semibold text-slate-800">Recent Transactions</h3>
+                <h3 class="font-display text-sm font-semibold text-slate-800">Recent Transactions</h3>
                 <button onclick="switchTab('transactions')" class="text-xs font-medium text-emerald-600 hover:text-emerald-700">View Full Ledger &rarr;</button>
               </div>
               <div class="overflow-x-auto">
@@ -283,7 +306,7 @@
 
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div class="flex items-center justify-between mb-4">
-                <h3 class="text-sm font-semibold text-slate-800">Top Category Limits</h3>
+                <h3 class="font-display text-sm font-semibold text-slate-800">Top Category Limits</h3>
                 <button onclick="switchTab('budgets')" class="text-xs font-medium text-emerald-600 hover:text-emerald-700">Manage</button>
               </div>
               <div id="dashboard-budget-list" class="space-y-4"></div>
@@ -346,7 +369,7 @@
           <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <div class="flex items-center justify-between mb-4">
               <div>
-                <h3 class="text-base font-bold text-slate-800">Category Budgets</h3>
+                <h3 class="font-display text-base font-bold text-slate-800">Category Budgets</h3>
                 <p class="text-xs text-slate-500">Click any budget limit to customize your monthly FJD target.</p>
               </div>
             </div>
@@ -358,17 +381,17 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div class="text-xs text-slate-500 mb-1">Total Assets (BSP, M-PAiSA, UTOF, ETFs)</div>
-              <div id="nw-total-assets" class="text-2xl font-bold text-emerald-600">$0.00</div>
+              <div id="nw-total-assets" class="font-display text-2xl font-bold text-emerald-600 tabular-nums">$0.00</div>
               <div class="text-[11px] text-slate-400 mt-1">Cash wallets + investments</div>
             </div>
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div class="text-xs text-slate-500 mb-1">Total Liabilities / Loans</div>
-              <div id="nw-total-liabilities" class="text-2xl font-bold text-rose-600">$0.00</div>
+              <div id="nw-total-liabilities" class="font-display text-2xl font-bold text-rose-600 tabular-nums">$0.00</div>
               <div class="text-[11px] text-slate-400 mt-1">Outstanding balances</div>
             </div>
             <div class="bg-gradient-to-br from-slate-900 to-emerald-950 text-white p-5 rounded-xl shadow-sm">
               <div class="text-xs text-emerald-300 mb-1">Net Worth (FJD)</div>
-              <div id="nw-net-worth" class="text-2xl font-bold text-white">$0.00</div>
+              <div id="nw-net-worth" class="font-display text-2xl font-bold text-white tabular-nums">$0.00</div>
               <div class="text-[11px] text-slate-300 mt-1">Assets minus liabilities</div>
             </div>
           </div>
@@ -377,7 +400,7 @@
             <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
               <div class="flex items-center justify-between">
                 <div>
-                  <h3 class="text-base font-bold text-slate-800">Accounts, UTOF & Liabilities</h3>
+                  <h3 class="font-display text-base font-bold text-slate-800">Accounts, UTOF & Liabilities</h3>
                   <p class="text-xs text-slate-500">Update balances anytime as UTOF dividends or account transfers occur.</p>
                 </div>
                 <button onclick="addAssetAccountPrompt()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1">
@@ -388,7 +411,7 @@
             </div>
 
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-              <h3 class="text-sm font-bold text-slate-800">Debt Payoff Estimator</h3>
+              <h3 class="font-display text-sm font-bold text-slate-800">Debt Payoff Estimator</h3>
               <p class="text-xs text-slate-500">Estimate payoff timeline for a loan or card balance.</p>
               <div class="space-y-3 text-xs">
                 <div>
@@ -414,7 +437,7 @@
           <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 class="text-base font-bold text-slate-800">Merchant Memory & Auto-Categorization Rules</h3>
+                <h3 class="font-display text-base font-bold text-slate-800">Merchant Memory & Auto-Categorization Rules</h3>
                 <p class="text-xs text-slate-500">Evaluated by <strong>specificity</strong> (longest keyword matches first) so narrow rules always beat broad ones.</p>
               </div>
               <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto text-xs">
@@ -440,7 +463,7 @@
                     Local Diagnostics Mode
                   </span>
                 </div>
-                <h3 class="text-xl font-bold mb-2">VitiAI Financial Health Check</h3>
+                <h3 class="font-display text-xl font-bold mb-2">VitiAI Financial Health Check</h3>
                 <p class="text-xs text-slate-300 leading-relaxed">Sends your aggregated FJD totals, category burn vs. budget limits, top merchants, and M-PAiSA / BSP channel split to Gemini for tailored advice—or runs local data-driven diagnostics when no API key is configured.</p>
               </div>
               <button id="runAuditBtn" onclick="runFinancialAudit()" class="bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-700/60 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow transition flex items-center gap-2">
@@ -488,7 +511,7 @@
             <i data-lucide="scan-line" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 id="scannerModalTitle" class="font-bold text-slate-900 text-sm">AI Receipt & Statement Scanner (Image + PDF)</h3>
+            <h3 id="scannerModalTitle" class="font-display font-bold text-slate-900 text-sm">AI Receipt & Statement Scanner (Image + PDF)</h3>
             <p class="text-[11px] text-slate-500">Upload a receipt photo or M-PAiSA / BSP PDF statement to extract every expense & deposit</p>
           </div>
         </div>
@@ -584,7 +607,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 mb-3">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Extracted Transactions / Line Items</h4>
+                  <h4 class="font-display text-xs font-bold text-slate-800 uppercase tracking-wider">Extracted Transactions / Line Items</h4>
                   <button type="button" id="toggleRawTextBtn" onclick="toggleRawPdfText()" class="hidden text-[10px] font-semibold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2 py-0.5 rounded">View Raw PDF Text</button>
                   <span id="overlapBadge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">0 overlaps detected</span>
                 </div>
@@ -637,8 +660,8 @@
           </div>
           <div class="pt-3 mt-3 border-t border-slate-200 flex items-center justify-between flex-wrap gap-2">
             <div class="text-xs space-x-3">
-              <span class="text-slate-500">Expenses: <strong id="extractedExpenseTotal" class="text-rose-600">$0.00</strong></span>
-              <span class="text-slate-500">Income: <strong id="extractedIncomeTotal" class="text-emerald-600">$0.00</strong></span>
+              <span class="text-slate-500">Expenses: <strong id="extractedExpenseTotal" class="text-rose-600 tabular-nums">$0.00</strong></span>
+              <span class="text-slate-500">Income: <strong id="extractedIncomeTotal" class="text-emerald-600 tabular-nums">$0.00</strong></span>
             </div>
             <div class="flex items-center gap-2">
               <button onclick="addBlankExtractedRow()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 font-medium">+ Add Row</button>
@@ -656,7 +679,7 @@
   <div id="addTxModal" role="dialog" aria-modal="true" aria-labelledby="addTxModalTitle" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 id="addTxModalTitle" class="font-bold text-slate-900">Record Transaction</h3>
+        <h3 id="addTxModalTitle" class="font-display font-bold text-slate-900">Record Transaction</h3>
         <button type="button" onclick="closeAddTxModal()" aria-label="Close record transaction modal" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
@@ -738,7 +761,7 @@
     <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
-          <h3 id="splitModalTitle" class="font-bold text-slate-900 text-sm">Split Transaction Across Categories</h3>
+          <h3 id="splitModalTitle" class="font-display font-bold text-slate-900 text-sm">Split Transaction Across Categories</h3>
           <p id="splitOriginalInfo" class="text-[11px] text-slate-500"></p>
         </div>
         <button type="button" onclick="closeSplitModal()" aria-label="Close split transaction modal" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -764,7 +787,7 @@
             <i data-lucide="database" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 id="cloudSyncModalTitle" class="font-bold text-slate-900 text-sm">Turso Free-Tier Cloud Sync</h3>
+            <h3 id="cloudSyncModalTitle" class="font-display font-bold text-slate-900 text-sm">Turso Free-Tier Cloud Sync</h3>
             <p class="text-[11px] text-slate-500">Sync your FJD ledger, budgets, accounts &amp; rules over Turso SQLite HTTP</p>
           </div>
         </div>
@@ -861,7 +884,7 @@
             <i data-lucide="git-compare" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 id="syncConflictTitle" class="font-bold text-slate-900 text-sm">Turso Cloud vs. Local Sync Conflict</h3>
+            <h3 id="syncConflictTitle" class="font-display font-bold text-slate-900 text-sm">Turso Cloud vs. Local Sync Conflict</h3>
             <p id="syncConflictSubtitle" class="text-[11px] text-amber-800">Both this device and Turso have different changes — choose how to resolve.</p>
           </div>
         </div>
@@ -928,7 +951,7 @@
             <i data-lucide="shield-check" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 id="vaultModalTitle" class="font-bold text-slate-900 text-sm">AES-256 Encrypted Vault</h3>
+            <h3 id="vaultModalTitle" class="font-display font-bold text-slate-900 text-sm">AES-256 Encrypted Vault</h3>
             <p id="vaultModalSubtitle" class="text-[11px] text-slate-500">PBKDF2-SHA256 (600,000 iterations) local &amp; cloud encryption</p>
           </div>
         </div>
