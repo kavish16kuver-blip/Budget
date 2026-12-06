@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VitiLedger — Personal Finance, Budgeting & AI Receipt/Statement Scanner</title>
+  <meta name="theme-color" content="#10b981" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="VitiLedger" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1"></script>
   <script src="https://unpkg.com/lucide@1.48.0"></script>
@@ -1019,5 +1025,33 @@
   <script src="scanner.js"></script>
   <script src="supabase.js"></script>
   <script src="app.js"></script>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch((err) => {
+          console.warn('VitiLedger SW registration failed:', err);
+        });
+      });
+    }
+
+    // Optional: capture Android/Chrome install prompt so you can trigger it from a Settings button
+    window.vitiInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      window.vitiInstallPrompt = e;
+      const btn = document.getElementById('installPwaBtn');
+      if (btn) btn.classList.remove('hidden');
+    });
+
+    window.triggerVitiInstall = async function () {
+      if (!window.vitiInstallPrompt) return;
+      window.vitiInstallPrompt.prompt();
+      await window.vitiInstallPrompt.userChoice;
+      window.vitiInstallPrompt = null;
+      const btn = document.getElementById('installPwaBtn');
+      if (btn) btn.classList.add('hidden');
+    };
+  </script>
 </body>
 </html>
