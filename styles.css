@@ -117,7 +117,7 @@ textarea:focus-visible {
    need dark: variants added to every element.
    ============================================================ */
 
-.dark body { background-color: #192A27; }
+.dark body { background-color: #121212; }
 
 /* Room for the fixed mobile bottom-nav bar; desktop has none. */
 @media (max-width: 767px) {
@@ -129,31 +129,34 @@ textarea:focus-visible {
   padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
 }
 
-/* --- Surfaces --- */
-.dark .bg-white { background-color: #253A37; }
-.dark .bg-slate-50 { background-color: #192A27; }
-.dark .bg-slate-100 { background-color: #364E4B; }
-.dark .bg-slate-200 { background-color: #4A6662; }
-.dark .hover\:bg-slate-50:hover { background-color: #364E4B; }
-.dark .hover\:bg-slate-100:hover { background-color: #4A6662; }
-.dark .hover\:bg-slate-200:hover { background-color: #526360; }
-.dark .disabled\:bg-slate-300:disabled { background-color: #4A6662; }
+/* --- Surfaces: a true neutral gray, not the brand's teal-tinted
+   "ink" scale - at page scale that tint read as a green cast rather
+   than a considered neutral, so dark mode gets its own plain gray
+   ramp here instead of reusing the Tailwind config's slate values. --- */
+.dark .bg-white { background-color: #1E1E1E; }
+.dark .bg-slate-50 { background-color: #0D0D0D; }
+.dark .bg-slate-100 { background-color: #292929; }
+.dark .bg-slate-200 { background-color: #363636; }
+.dark .hover\:bg-slate-50:hover { background-color: #292929; }
+.dark .hover\:bg-slate-100:hover { background-color: #363636; }
+.dark .hover\:bg-slate-200:hover { background-color: #424242; }
+.dark .disabled\:bg-slate-300:disabled { background-color: #363636; }
 
 /* --- Text --- */
-.dark .text-slate-900 { color: #F7FAFA; }
-.dark .text-slate-800 { color: #EDF2F2; }
-.dark .text-slate-700 { color: #DAE4E3; }
+.dark .text-slate-900 { color: #F5F5F4; }
+.dark .text-slate-800 { color: #E4E4E3; }
+.dark .text-slate-700 { color: #CBCBCA; }
 .dark .text-slate-600,
-.dark .text-slate-500 { color: #BCCDCA; }
-.dark .hover\:text-slate-600:hover { color: #EDF2F2; }
-.dark .hover\:text-slate-800:hover { color: #F7FAFA; }
+.dark .text-slate-500 { color: #A3A3A2; }
+.dark .hover\:text-slate-600:hover { color: #E4E4E3; }
+.dark .hover\:text-slate-800:hover { color: #F5F5F4; }
 
 /* --- Borders --- */
 .dark .border-slate-100,
-.dark .border-slate-200 { border-color: #364E4B; }
-.dark .border-slate-300 { border-color: #4A6662; }
-.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #364E4B; }
-.dark .divide-slate-200\/70 > :not([hidden]) ~ :not([hidden]) { border-color: #4A6662; }
+.dark .border-slate-200 { border-color: #2E2E2D; }
+.dark .border-slate-300 { border-color: #3D3D3C; }
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #2E2E2D; }
+.dark .divide-slate-200\/70 > :not([hidden]) ~ :not([hidden]) { border-color: #3D3D3C; }
 
 /* --- Semantic badges: light fill + saturated text, re-tinted
    for a dark surface instead of removed. --- */
@@ -210,22 +213,22 @@ textarea:focus-visible {
 .dark input,
 .dark select,
 .dark textarea {
-  background-color: #192A27;
-  color: #EDF2F2;
-  border-color: #364E4B;
+  background-color: #121212;
+  color: #E4E4E3;
+  border-color: #2E2E2D;
 }
 .dark input::placeholder,
-.dark textarea::placeholder { color: #658681; }
+.dark textarea::placeholder { color: #8C8C8B; }
 
 /* --- Ledger table hover, dark variant --- */
 .dark #full-tx-body tr:hover,
-.dark #recent-tx-body tr:hover { background-color: #253A37; }
+.dark #recent-tx-body tr:hover { background-color: #242423; }
 
 /* --- Scrollbar, dark variant --- */
-.dark .custom-scrollbar::-webkit-scrollbar-track { background: #192A27; }
-.dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #4A6662; }
-.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #658681; }
-.dark .custom-scrollbar { scrollbar-color: #4A6662 #192A27; }
+.dark .custom-scrollbar::-webkit-scrollbar-track { background: #121212; }
+.dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #363636; }
+.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #454544; }
+.dark .custom-scrollbar { scrollbar-color: #363636 #121212; }
 
 /* --- The two Chart.js cards: analytics.js (not part of the upload)
    draws their axis/legend text in colors tuned for a light card, so
