@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vitiledger-shell-v5';
+const CACHE_NAME = 'vitiledger-shell-v6';
 const APP_SHELL = [
   './',
   './index.html',
@@ -20,8 +20,23 @@ const APP_SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
+  // Precache each file independently: if one path 404s (e.g. an icon
+  // that was never added to the repo), that alone used to fail the
+  // WHOLE install (cache.addAll is all-or-nothing), which meant this
+  // service worker could never take over and the cache could never
+  // refresh - exactly the kind of bug that makes a CSS/JS update look
+  // like it "did nothing". Now a single bad resource is skipped and
+  // logged instead of blocking everything else.
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        APP_SHELL.map((url) =>
+          cache.add(url).catch((err) => {
+            console.warn('[sw] skipped precaching', url, err);
+          })
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -67,17 +82,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first with network fallback for local app shell & CDN assets
+  // Stale-while-revalidate for local app shell & CDN assets: answer
+  // immediately from cache if we have it (fast, works offline), but
+  // always also fetch a fresh copy in the background and update the
+  // cache for next time. A pure cache-first strategy here could keep
+  // serving the SAME cached styles.css/app.js forever even after a
+  // new version is deployed; this way a stale entry self-heals after
+  // at most one extra reload instead of staying stuck indefinitely.
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (response && response.status === 200) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      });
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        const network = fetch(event.request)
+          .then((response) => {
+            if (response && response.status === 200) {
+              cache.put(event.request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
+    )
   );
 });
