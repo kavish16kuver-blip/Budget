@@ -1,19 +1,17 @@
 // ==========================================
-// supabase.js — Authentication and synchronisation
+// supabase.js — Turso Cloud SQLite synchronisation engine
 // ==========================================
 
-// --- SUPABASE REALTIME CROSS-DEVICE SYNC ENGINE (WITH RECENCY, CONFLICT GUARD & E2EE VAULT) ---
-let supabaseClient = null;
-let supabaseUser = null;
-let supabaseRealtimeChannel = null;
+// --- TURSO HTTP SYNC ENGINE (WITH RECENCY, CONFLICT GUARD, SMART MERGE & E2EE VAULT) ---
 let isApplyingRemoteSync = false;
 let isSyncPushInFlight = false;
 let cloudPushTimer = null;
+let tursoPollTimer = null;
 let pendingConflictState = null; // { remotePayload, remoteUpdatedAt, reason }
 let pendingLockedRemoteEnvelope = null; // raw encrypted envelope seen while this device has no local vault yet
 
 let lastSyncedTimestamp = localStorage.getItem('vl_last_cloud_sync') || null;
-let lastSyncedUserId = localStorage.getItem('vl_last_cloud_user_id') || null;
+let lastSyncedProfileHash = localStorage.getItem('vl_last_cloud_profile') || null;
 let lastSyncedVersion = Number(localStorage.getItem('vl_last_cloud_version') || '0') || 0;
 let localDirtySince = localStorage.getItem('vl_local_dirty_since') || null;
 let localLastModifiedAt = localStorage.getItem('vl_local_modified_at') || null;
@@ -85,16 +83,16 @@ function markLocalStateDirty() {
   }
 }
 
-function clearLocalDirtyFlag(syncedIso, userId = null, syncedVersion = null) {
+function clearLocalDirtyFlag(syncedIso, profileHash = null, syncedVersion = null) {
   localDirtySince = null;
   localStorage.removeItem('vl_local_dirty_since');
   if (syncedIso) {
     lastSyncedTimestamp = syncedIso;
     localStorage.setItem('vl_last_cloud_sync', syncedIso);
   }
-  if (userId) {
-    lastSyncedUserId = userId;
-    localStorage.setItem('vl_last_cloud_user_id', userId);
+  if (profileHash) {
+    lastSyncedProfileHash = profileHash;
+    localStorage.setItem('vl_last_cloud_profile', profileHash);
   }
   if (typeof syncedVersion === 'number' && syncedVersion > 0) {
     lastSyncedVersion = Math.max(lastSyncedVersion, syncedVersion);
@@ -188,19 +186,141 @@ function summarizeStateStats(p) {
   return `${txs.length} txns • ${accs.length} accounts • Net ${formatFJD(net)}`;
 }
 
-function getSupabaseConfig() {
+// --- TURSO CONFIG & HTTP PIPELINE HELPERS ---
+function getTursoConfig() {
   return {
-    url: (localStorage.getItem('vl_sb_url') || '').trim(),
-    anonKey: (localStorage.getItem('vl_sb_anon_key') || '').trim()
+    url: (localStorage.getItem('vl_tr_url') || '').trim(),
+    authToken: (localStorage.getItem('vl_tr_token') || '').trim(),
+    profileKey: (localStorage.getItem('vl_tr_profile') || '').trim()
   };
 }
 
+function isTursoSyncActive() {
+  const cfg = getTursoConfig();
+  return Boolean(cfg.url && cfg.authToken && cfg.profileKey);
+}
+
+function normalizeTursoHttpPipelineUrl(rawUrl) {
+  let clean = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (clean.startsWith('libsql://')) {
+    clean = 'https://' + clean.slice('libsql://'.length);
+  }
+  if (!clean.endsWith('/v2/pipeline')) {
+    clean = `${clean}/v2/pipeline`;
+  }
+  return clean;
+}
+
+async function computeProfileKeyId(profileKey) {
+  const normalized = String(profileKey || '').trim();
+  if (window.crypto && window.crypto.subtle && typeof TextEncoder !== 'undefined') {
+    const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`vitiledger_turso_v1:${normalized}`));
+    const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    return `vl_${hex.slice(0, 32)}`;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `vl_${(hash >>> 0).toString(16)}`;
+}
+
+function toTursoArg(val) {
+  if (val === null || val === undefined) return { type: 'null', value: null };
+  if (typeof val === 'number') {
+    if (Number.isInteger(val)) return { type: 'integer', value: String(val) };
+    return { type: 'float', value: Number.isFinite(val) ? val : 0 };
+  }
+  return { type: 'text', value: String(val) };
+}
+
+async function executeTursoSql(sql, args = [], cfgOverride = null) {
+  const cfg = cfgOverride || getTursoConfig();
+  if (!cfg.url || !cfg.authToken) {
+    throw new Error('Turso URL or Auth Token is missing');
+  }
+  const endpoint = normalizeTursoHttpPipelineUrl(cfg.url);
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${cfg.authToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      requests: [
+        {
+          type: 'execute',
+          stmt: {
+            sql,
+            args: args.map(toTursoArg)
+          }
+        },
+        { type: 'close' }
+      ]
+    })
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Turso HTTP ${res.status}: ${errText || res.statusText}`);
+  }
+
+  const json = await res.json();
+  const execResult = Array.isArray(json?.results) ? json.results[0] : null;
+  if (!execResult) {
+    throw new Error('Unexpected response from Turso pipeline');
+  }
+  if (execResult.type === 'error') {
+    throw new Error(execResult.error?.message || 'Turso SQL error');
+  }
+  return execResult.response?.result || null;
+}
+
+async function ensureTursoSchema(cfgOverride = null) {
+  await executeTursoSql(
+    `CREATE TABLE IF NOT EXISTS vitiledger_state (
+      profile_key TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    [],
+    cfgOverride
+  );
+}
+
+async function fetchTursoRemoteRow(profileId, cfgOverride = null) {
+  const result = await executeTursoSql(
+    `SELECT payload_json, updated_at FROM vitiledger_state WHERE profile_key = ? LIMIT 1`,
+    [profileId],
+    cfgOverride
+  );
+  const row = result?.rows?.[0];
+  if (!row || row.length < 2) return null;
+
+  const rawJsonCell = row[0];
+  const rawUpdatedCell = row[1];
+  const jsonStr = rawJsonCell?.type === 'null' ? null : String(rawJsonCell?.value ?? '');
+  const updatedAt = rawUpdatedCell?.type === 'null' ? null : String(rawUpdatedCell?.value ?? '');
+  if (!jsonStr) return null;
+
+  let parsedPayload = null;
+  try {
+    parsedPayload = JSON.parse(jsonStr);
+  } catch (e) {
+    throw new Error('Stored Turso payload_json is invalid JSON');
+  }
+  return { payload: parsedPayload, updated_at: updatedAt };
+}
+
 function openCloudSyncModal() {
-  const cfg = getSupabaseConfig();
-  const urlEl = document.getElementById('sbUrlInput');
-  const keyEl = document.getElementById('sbAnonKeyInput');
+  const cfg = getTursoConfig();
+  const urlEl = document.getElementById('trUrlInput');
+  const tokenEl = document.getElementById('trTokenInput');
+  const profEl = document.getElementById('trProfileKeyInput');
   if (urlEl) urlEl.value = cfg.url;
-  if (keyEl) keyEl.value = cfg.anonKey;
+  if (tokenEl) tokenEl.value = cfg.authToken;
+  if (profEl) profEl.value = cfg.profileKey;
   updateCloudSyncUI();
   document.getElementById('cloudSyncModal').classList.remove('hidden');
   lucide.createIcons();
@@ -216,11 +336,11 @@ function toggleSqlSetupBox() {
   document.getElementById('sqlSetupBox')?.classList.toggle('hidden');
 }
 
-async function copySupabaseSql() {
-  const sql = document.getElementById('supabaseSetupSqlCode')?.textContent || '';
+async function copyTursoSql() {
+  const sql = document.getElementById('tursoSetupSqlCode')?.textContent || '';
   try {
     await navigator.clipboard.writeText(sql);
-    showToast('SQL setup script copied to clipboard');
+    showToast('Turso SQLite schema copied to clipboard');
   } catch (err) {
     showToast('Select and copy the SQL text manually');
   }
@@ -238,21 +358,21 @@ function setSyncIndicatorState(state, detailText = '') {
   };
   const shortLabelMap = {
     local: 'Local Only',
-    auth_needed: 'Sign In Needed',
+    auth_needed: 'Config Needed',
     syncing: 'Syncing...',
-    synced: 'Synced Live',
+    synced: 'Turso Synced',
     conflict: 'Conflict!',
     vault_locked: 'Unlock Vault',
     error: 'Sync Error'
   };
   const sidebarLabelMap = {
-    local: 'Cloud Sync: Local',
-    auth_needed: 'Cloud: Sign In',
-    syncing: 'Cloud: Syncing...',
-    synced: 'Cloud: Live Sync',
-    conflict: 'Cloud: Conflict!',
-    vault_locked: 'Cloud: Vault Locked',
-    error: 'Cloud: Sync Error'
+    local: 'Turso Sync: Local',
+    auth_needed: 'Turso: Setup Needed',
+    syncing: 'Turso: Syncing...',
+    synced: 'Turso: Connected',
+    conflict: 'Turso: Conflict!',
+    vault_locked: 'Turso: Vault Locked',
+    error: 'Turso: Sync Error'
   };
 
   const dotCls = dotColorMap[state] || 'bg-slate-400';
@@ -265,10 +385,10 @@ function setSyncIndicatorState(state, detailText = '') {
   if (hLabel) hLabel.textContent = shortLabelMap[state] || 'Local Only';
 
   const sLabel = document.getElementById('sidebarSyncLabel');
-  if (sLabel) sLabel.textContent = sidebarLabelMap[state] || 'Cloud Sync: Local';
+  if (sLabel) sLabel.textContent = sidebarLabelMap[state] || 'Turso Sync: Local';
 
   const mLabel = document.getElementById('mobileSyncLabel');
-  if (mLabel) mLabel.textContent = sidebarLabelMap[state] || 'Cloud Sync (Setup / Login)';
+  if (mLabel) mLabel.textContent = sidebarLabelMap[state] || 'Turso Sync (Setup)';
 
   const modalHeadline = document.getElementById('modalSyncHeadline');
   const modalSubtext = document.getElementById('modalSyncSubtext');
@@ -276,51 +396,52 @@ function setSyncIndicatorState(state, detailText = '') {
 
   if (modalHeadline && modalSubtext) {
     if (state === 'vault_locked') {
-      modalHeadline.textContent = 'Encrypted Cloud Snapshot — Unlock Vault';
+      modalHeadline.textContent = 'Encrypted Turso Snapshot — Unlock Vault';
       modalSubtext.textContent = detailText || 'Enter your AES-256 vault passcode to decrypt and sync cloud data.';
       if (syncNowBtn) syncNowBtn.classList.remove('hidden');
     } else if (state === 'conflict') {
       modalHeadline.textContent = 'Sync Paused — Unresolved Conflict';
-      modalSubtext.textContent = detailText || 'Local and cloud ledgers differ. Click Sync Now to resolve.';
+      modalSubtext.textContent = detailText || 'Local and Turso ledgers differ. Click Sync Now to resolve.';
       if (syncNowBtn) syncNowBtn.classList.remove('hidden');
     } else if (state === 'synced') {
-      modalHeadline.textContent = 'Connected & Syncing Live Across Devices';
-      modalSubtext.textContent = detailText || (lastSyncedTimestamp ? `Last synced: ${new Date(lastSyncedTimestamp).toLocaleString()}` : 'Realtime active');
+      modalHeadline.textContent = 'Connected to Turso SQLite Across Devices';
+      modalSubtext.textContent = detailText || (lastSyncedTimestamp ? `Last synced: ${new Date(lastSyncedTimestamp).toLocaleString()}` : 'Ready');
       if (syncNowBtn) syncNowBtn.classList.remove('hidden');
     } else if (state === 'syncing') {
-      modalHeadline.textContent = 'Syncing with Supabase...';
+      modalHeadline.textContent = 'Syncing with Turso...';
       modalSubtext.textContent = detailText || 'Checking timestamps & exchanging ledger data...';
     } else if (state === 'auth_needed') {
-      modalHeadline.textContent = 'Supabase Configured — Sign In Below';
-      modalSubtext.textContent = detailText || 'Sign in with the same email & password on both computer and phone.';
+      modalHeadline.textContent = 'Incomplete Turso Configuration';
+      modalSubtext.textContent = detailText || 'Provide Database URL, Auth Token, and Sync Profile Key above.';
       if (syncNowBtn) syncNowBtn.classList.add('hidden');
     } else if (state === 'error') {
-      modalHeadline.textContent = 'Cloud Sync Issue';
-      modalSubtext.textContent = detailText || 'Check your Supabase URL, anon key, or SQL table setup.';
-      if (syncNowBtn && supabaseUser) syncNowBtn.classList.remove('hidden');
+      modalHeadline.textContent = 'Turso Sync Issue';
+      modalSubtext.textContent = detailText || 'Check your Turso URL, auth token, or SQLite table setup.';
+      if (syncNowBtn && isTursoSyncActive()) syncNowBtn.classList.remove('hidden');
     } else {
       modalHeadline.textContent = 'Not Connected (Browser Local Mode)';
-      modalSubtext.textContent = 'Enter your Supabase URL & anon key below to enable automatic sync.';
+      modalSubtext.textContent = 'Enter your Turso free-tier database URL & token below to enable sync.';
       if (syncNowBtn) syncNowBtn.classList.add('hidden');
     }
   }
 }
 
 function updateCloudSyncUI() {
-  const signedOutForm = document.getElementById('sbSignedOutForm');
-  const signedInPanel = document.getElementById('sbSignedInPanel');
-  const emailDisplay = document.getElementById('sbSignedInEmail');
+  const disconnectedNotice = document.getElementById('trDisconnectedNotice');
+  const connectedPanel = document.getElementById('trConnectedPanel');
+  const profileLabel = document.getElementById('trConnectedProfileLabel');
+  const cfg = getTursoConfig();
 
-  if (supabaseUser) {
-    signedOutForm?.classList.add('hidden');
-    signedInPanel?.classList.remove('hidden');
-    if (emailDisplay) emailDisplay.textContent = supabaseUser.email || supabaseUser.id;
+  if (isTursoSyncActive()) {
+    disconnectedNotice?.classList.add('hidden');
+    connectedPanel?.classList.remove('hidden');
+    if (profileLabel) profileLabel.textContent = `Profile: ${cfg.profileKey}`;
     setSyncIndicatorState(pendingConflictState ? 'conflict' : 'synced');
   } else {
-    signedOutForm?.classList.remove('hidden');
-    signedInPanel?.classList.add('hidden');
-    const cfg = getSupabaseConfig();
-    setSyncIndicatorState(cfg.url && cfg.anonKey ? 'auth_needed' : 'local');
+    disconnectedNotice?.classList.remove('hidden');
+    connectedPanel?.classList.add('hidden');
+    const hasPartial = Boolean(cfg.url || cfg.authToken || cfg.profileKey);
+    setSyncIndicatorState(hasPartial ? 'auth_needed' : 'local');
   }
 }
 
@@ -336,9 +457,9 @@ function openSyncConflictModal(remotePayload, remoteUpdatedAt, reason) {
 
   const localTimeText = localLastModifiedAt
     ? `Last edited: ${new Date(localLastModifiedAt).toLocaleString()}`
-    : (lastSyncedTimestamp ? `Last synced: ${new Date(lastSyncedTimestamp).toLocaleString()}` : 'Never synced to this account');
+    : (lastSyncedTimestamp ? `Last synced: ${new Date(lastSyncedTimestamp).toLocaleString()}` : 'Never synced to this profile');
   const cloudTimeText = remoteUpdatedAt
-    ? `Cloud updated: ${new Date(remoteUpdatedAt).toLocaleString()}`
+    ? `Turso updated: ${new Date(remoteUpdatedAt).toLocaleString()}`
     : 'Unknown cloud timestamp';
 
   document.getElementById('conflictLocalTime').textContent = localTimeText;
@@ -347,7 +468,7 @@ function openSyncConflictModal(remotePayload, remoteUpdatedAt, reason) {
   const localMs = parseIsoMs(localLastModifiedAt);
   const cloudMs = parseIsoMs(remoteUpdatedAt);
   document.getElementById('conflictLocalBadge').textContent = localDirtySince ? 'Unsynced Edits' : (localMs > cloudMs ? 'Newer' : 'Local Copy');
-  document.getElementById('conflictCloudBadge').textContent = cloudMs > localMs ? 'Newer in Cloud' : 'Older / Differs';
+  document.getElementById('conflictCloudBadge').textContent = cloudMs > localMs ? 'Newer in Turso' : 'Older / Differs';
 
   document.getElementById('syncConflictModal').classList.remove('hidden');
   lucide.createIcons();
@@ -380,9 +501,9 @@ function resolveConflictUseCloud() {
   pendingConflictState = null;
   closeSyncConflictModal();
   applyCloudPayloadLocally(remotePayload);
-  clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id, Number(remotePayload?.dataVersion || 0) || null);
+  clearLocalDirtyFlag(remoteUpdatedAt, lastSyncedProfileHash, Number(remotePayload?.dataVersion || 0) || null);
   setSyncIndicatorState('synced');
-  showToast(`Loaded cloud snapshot (${transactions.length} transactions)`);
+  showToast(`Loaded Turso snapshot (${transactions.length} transactions)`);
 }
 
 async function resolveConflictMerge() {
@@ -400,7 +521,7 @@ async function resolveConflictMerge() {
   pendingConflictState = null;
   closeSyncConflictModal();
   applyCloudPayloadLocally(merged);
-  await pushLocalStateToCloud(false);
+  await pushLocalStateToCloud(false, true);
 
   const details = [];
   if (stats.fieldMergedCount > 0) {
@@ -661,7 +782,7 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
   return {
     payload: {
       app: 'VitiLedger',
-      version: 33,
+      version: 34,
       dataVersion: nextVer,
       payCycleMode: localP.payCycleMode || remoteP.payCycleMode || 'monthly',
       categories: Array.from(catSet),
@@ -676,17 +797,19 @@ function mergeLedgerPayloads(localP, remoteP, meta = {}) {
 }
 
 // --- CORE RECENCY & CONFLICT EVALUATION ---
-async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, triggerSource = 'pull') {
+async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, triggerSource = 'pull', activeProfileId = null) {
   const unwrapped = await unwrapIncomingCloudPayload(rawRemotePayload);
   if (unwrapped.status === 'locked') {
     pendingLockedRemoteEnvelope = rawRemotePayload;
-    setSyncIndicatorState('vault_locked', 'Cloud ledger is AES-256 encrypted. Unlock your vault to sync.');
+    setSyncIndicatorState('vault_locked', 'Turso ledger is AES-256 encrypted. Unlock your vault to sync.');
     if (typeof openVaultModal === 'function') openVaultModal(true);
     return;
   }
   if (unwrapped.status === 'wrong_key') {
-    setSyncIndicatorState('error', 'Cloud snapshot encrypted with a different vault key/salt. Open Cloud Sync to push local vault.');
-    showToast('Cloud snapshot uses a different vault key — local vault stays unlocked');
+    setSyncIndicatorState('error', 'Turso snapshot encrypted with a different vault key/salt. Click Push This Device -> Turso to overwrite.');
+    if (triggerSource !== 'poll') {
+      showToast('Turso snapshot uses a different vault key — local vault stays unlocked');
+    }
     return;
   }
   if (unwrapped.status !== 'ok' || !unwrapped.payload) return;
@@ -697,10 +820,10 @@ async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, tr
   const remoteFp = computePayloadFingerprint(remotePayload);
 
   if (localFp === remoteFp) {
-    clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id, Number(remotePayload?.dataVersion || 0) || null);
+    clearLocalDirtyFlag(remoteUpdatedAt, activeProfileId || lastSyncedProfileHash, Number(remotePayload?.dataVersion || 0) || null);
     setSyncIndicatorState('synced');
     if (triggerSource === 'manual') {
-      showToast('Already up to date with Supabase');
+      showToast('Already up to date with Turso');
     }
     return;
   }
@@ -708,14 +831,16 @@ async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, tr
   const remoteMs = parseIsoMs(remoteUpdatedAt);
   const lastSyncMs = parseIsoMs(lastSyncedTimestamp);
   const localModMs = parseIsoMs(localLastModifiedAt);
-  const isSameUserPreviouslySynced = Boolean(lastSyncedUserId && supabaseUser && lastSyncedUserId === supabaseUser.id && lastSyncMs > 0);
+  const isSameProfilePreviouslySynced = Boolean(
+    activeProfileId && lastSyncedProfileHash && lastSyncedProfileHash === activeProfileId && lastSyncMs > 0
+  );
   const hasUnsyncedLocalEdits = Boolean(localDirtySince);
 
-  if (!isSameUserPreviouslySynced && hasSubstantialLocalData()) {
+  if (!isSameProfilePreviouslySynced && hasSubstantialLocalData()) {
     openSyncConflictModal(
       remotePayload,
       remoteUpdatedAt,
-      'This device already has local ledger data, and your Supabase account also has an existing cloud snapshot. Choose whether to merge both, keep this device, or load the cloud copy.'
+      'This device already has local ledger data, and this Turso sync profile also has an existing snapshot. Choose whether to merge both, keep this device, or load the Turso copy.'
     );
     return;
   }
@@ -724,7 +849,7 @@ async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, tr
     openSyncConflictModal(
       remotePayload,
       remoteUpdatedAt,
-      'Both this device (unsynced local changes) and another device in Supabase were updated since your last sync.'
+      'Both this device (unsynced local changes) and another device in Turso were updated since your last sync.'
     );
     return;
   }
@@ -740,7 +865,7 @@ async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, tr
       openSyncConflictModal(
         remotePayload,
         remoteUpdatedAt,
-        'The cloud snapshot appears older than this device’s last recorded state. Confirm before overwriting local data.'
+        'The Turso snapshot appears older than this device’s last recorded state. Confirm before overwriting local data.'
       );
     } else {
       setSyncIndicatorState('synced');
@@ -749,151 +874,108 @@ async function evaluateAndApplyRemoteState(rawRemotePayload, remoteUpdatedAt, tr
   }
 
   applyCloudPayloadLocally(remotePayload);
-  clearLocalDirtyFlag(remoteUpdatedAt, supabaseUser?.id, Number(remotePayload?.dataVersion || 0) || null);
+  clearLocalDirtyFlag(remoteUpdatedAt, activeProfileId || lastSyncedProfileHash, Number(remotePayload?.dataVersion || 0) || null);
   setSyncIndicatorState('synced');
-  if (triggerSource === 'realtime') {
-    showToast('Live update received from other device');
-  } else if (triggerSource === 'manual' || triggerSource === 'signin') {
-    showToast(`Synced newer cloud ledger (${transactions.length} transactions)`);
+  if (triggerSource === 'poll') {
+    showToast('Updated from Turso cloud');
+  } else if (triggerSource === 'manual' || triggerSource === 'startup') {
+    showToast(`Synced Turso ledger (${transactions.length} transactions)`);
   }
 }
 
-async function saveSupabaseConfig() {
-  const url = (document.getElementById('sbUrlInput')?.value || '').trim().replace(/\/+$/, '');
-  const anonKey = (document.getElementById('sbAnonKeyInput')?.value || '').trim();
-  if (!url || !anonKey) {
-    showToast('Enter both Supabase Project URL and Anon Key');
+async function saveTursoConfig() {
+  const url = (document.getElementById('trUrlInput')?.value || '').trim().replace(/\/+$/, '');
+  const authToken = (document.getElementById('trTokenInput')?.value || '').trim();
+  const profileKey = (document.getElementById('trProfileKeyInput')?.value || '').trim();
+
+  if (!url || !authToken || !profileKey) {
+    showToast('Enter Turso Database URL, Auth Token, and Sync Profile Key');
     return;
   }
-  localStorage.setItem('vl_sb_url', url);
-  localStorage.setItem('vl_sb_anon_key', anonKey);
-  showToast('Supabase credentials saved — connecting...');
-  await initSupabaseSync();
+
+  localStorage.setItem('vl_tr_url', url);
+  localStorage.setItem('vl_tr_token', authToken);
+  localStorage.setItem('vl_tr_profile', profileKey);
+  updateCloudSyncUI();
+  showToast('Turso settings saved — connecting...');
+  await initTursoSync(true);
 }
 
-async function clearSupabaseConfig() {
-  if (supabaseRealtimeChannel && supabaseClient) {
-    await supabaseClient.removeChannel(supabaseRealtimeChannel);
-    supabaseRealtimeChannel = null;
+async function clearTursoConfig() {
+  if (tursoPollTimer) {
+    clearInterval(tursoPollTimer);
+    tursoPollTimer = null;
   }
-  localStorage.removeItem('vl_sb_url');
-  localStorage.removeItem('vl_sb_anon_key');
+  localStorage.removeItem('vl_tr_url');
+  localStorage.removeItem('vl_tr_token');
+  localStorage.removeItem('vl_tr_profile');
   localStorage.removeItem('vl_last_cloud_sync');
-  localStorage.removeItem('vl_last_cloud_user_id');
+  localStorage.removeItem('vl_last_cloud_profile');
   localStorage.removeItem('vl_last_cloud_version');
   localStorage.removeItem('vl_last_synced_tx_baseline');
   lastSyncedBaselineTxMap = new Map();
-  supabaseClient = null;
-  supabaseUser = null;
   lastSyncedTimestamp = null;
-  lastSyncedUserId = null;
+  lastSyncedProfileHash = null;
   lastSyncedVersion = 0;
   pendingConflictState = null;
-  const urlEl = document.getElementById('sbUrlInput');
-  const keyEl = document.getElementById('sbAnonKeyInput');
+
+  const urlEl = document.getElementById('trUrlInput');
+  const tokenEl = document.getElementById('trTokenInput');
+  const profEl = document.getElementById('trProfileKeyInput');
   if (urlEl) urlEl.value = '';
-  if (keyEl) keyEl.value = '';
+  if (tokenEl) tokenEl.value = '';
+  if (profEl) profEl.value = '';
   updateCloudSyncUI();
-  showToast('Disconnected from Supabase (local storage preserved)');
+  showToast('Disconnected from Turso (local storage preserved)');
 }
 
-async function initSupabaseSync() {
-  const { url, anonKey } = getSupabaseConfig();
-  if (!url || !anonKey || !window.supabase || !window.supabase.createClient) {
+function startTursoBackgroundSync() {
+  if (tursoPollTimer) {
+    clearInterval(tursoPollTimer);
+    tursoPollTimer = null;
+  }
+  tursoPollTimer = setInterval(() => {
+    if (!isTursoSyncActive() || isSyncPushInFlight || pendingConflictState) return;
+    if (document.hidden) return;
+    pullCloudStateToLocal('poll').catch(() => {});
+  }, 30000);
+
+  if (!window.__vitiledgerTursoVisibilityBound) {
+    window.__vitiledgerTursoVisibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && isTursoSyncActive() && !isSyncPushInFlight && !pendingConflictState) {
+        pullCloudStateToLocal('poll').catch(() => {});
+      }
+    });
+  }
+}
+
+async function initTursoSync(notifyOnConnect = false) {
+  const cfg = getTursoConfig();
+  if (!cfg.url || !cfg.authToken || !cfg.profileKey) {
     updateCloudSyncUI();
     return;
   }
 
+  updateCloudSyncUI();
+  setSyncIndicatorState('syncing', 'Verifying Turso SQLite table...');
   try {
-    supabaseClient = window.supabase.createClient(url, anonKey);
-    const { data: sessionData, error } = await supabaseClient.auth.getSession();
-    if (error) throw error;
-
-    supabaseUser = sessionData?.session?.user || null;
-    updateCloudSyncUI();
-
-    if (supabaseUser) {
-      await pullCloudStateToLocal('startup');
-      subscribeToCloudRealtime();
-    }
+    await ensureTursoSchema(cfg);
+    await pullCloudStateToLocal(notifyOnConnect ? 'startup' : 'startup');
+    startTursoBackgroundSync();
   } catch (err) {
-    console.error('Supabase init error:', err);
-    setSyncIndicatorState('error', err.message || 'Could not connect to Supabase');
+    console.error('Turso init error:', err);
+    setSyncIndicatorState('error', err.message || 'Could not connect to Turso');
+    if (notifyOnConnect) {
+      showToast(`Turso connection failed: ${err.message || 'check URL & token'}`);
+    }
   }
-}
-
-async function signUpSupabase() {
-  if (!supabaseClient) {
-    await saveSupabaseConfig();
-    if (!supabaseClient) return;
-  }
-  const email = (document.getElementById('sbEmailInput')?.value || '').trim();
-  const password = document.getElementById('sbPasswordInput')?.value || '';
-  if (!email || password.length < 6) {
-    showToast('Enter a valid email and password (min 6 chars)');
-    return;
-  }
-  setSyncIndicatorState('syncing', 'Creating account...');
-  const { data, error } = await supabaseClient.auth.signUp({ email, password });
-  if (error) {
-    setSyncIndicatorState('error', error.message);
-    showToast(`Sign up failed: ${error.message}`);
-    return;
-  }
-  if (data?.session?.user) {
-    supabaseUser = data.session.user;
-    updateCloudSyncUI();
-    await pushLocalStateToCloud(false);
-    subscribeToCloudRealtime();
-    showToast('Account created & initial ledger synced to cloud!');
-  } else {
-    setSyncIndicatorState('auth_needed', 'Check your email to confirm sign-up, then click Sign In.');
-    showToast('Confirmation email sent — verify then Sign In');
-  }
-}
-
-async function signInSupabase() {
-  if (!supabaseClient) {
-    await saveSupabaseConfig();
-    if (!supabaseClient) return;
-  }
-  const email = (document.getElementById('sbEmailInput')?.value || '').trim();
-  const password = document.getElementById('sbPasswordInput')?.value || '';
-  if (!email || !password) {
-    showToast('Enter your email and password');
-    return;
-  }
-  setSyncIndicatorState('syncing', 'Signing in...');
-  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-  if (error) {
-    setSyncIndicatorState('error', error.message);
-    showToast(`Sign in failed: ${error.message}`);
-    return;
-  }
-  supabaseUser = data.user;
-  updateCloudSyncUI();
-  await pullCloudStateToLocal('signin');
-  subscribeToCloudRealtime();
-}
-
-async function signOutSupabase() {
-  if (supabaseRealtimeChannel && supabaseClient) {
-    await supabaseClient.removeChannel(supabaseRealtimeChannel);
-    supabaseRealtimeChannel = null;
-  }
-  if (supabaseClient) {
-    await supabaseClient.auth.signOut();
-  }
-  supabaseUser = null;
-  pendingConflictState = null;
-  updateCloudSyncUI();
-  showToast('Signed out of cloud sync');
 }
 
 function buildSyncPayload() {
   return {
     app: 'VitiLedger',
-    version: 33,
+    version: 34,
     dataVersion: Number(dataVersion) || 1,
     payCycleMode,
     categories: CATEGORIES,
@@ -946,9 +1028,9 @@ function applyCloudPayloadLocally(payload) {
 }
 
 function scheduleCloudPush() {
-  if (!supabaseClient || !supabaseUser) return;
+  if (!isTursoSyncActive()) return;
   if (typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault() && !(window.VitiCrypto && window.VitiCrypto.isUnlocked())) {
-    setSyncIndicatorState('vault_locked', 'Unlock vault before syncing changes to cloud.');
+    setSyncIndicatorState('vault_locked', 'Unlock vault before syncing changes to Turso.');
     return;
   }
   if (pendingConflictState) {
@@ -956,14 +1038,15 @@ function scheduleCloudPush() {
     return;
   }
   clearTimeout(cloudPushTimer);
-  setSyncIndicatorState('syncing', 'Saving changes to cloud...');
+  setSyncIndicatorState('syncing', 'Saving changes to Turso...');
   cloudPushTimer = setTimeout(() => {
     pushLocalStateToCloud(false);
   }, 450);
 }
 
 async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
-  if (!supabaseClient || !supabaseUser) return;
+  const cfg = getTursoConfig();
+  if (!cfg.url || !cfg.authToken || !cfg.profileKey) return;
   if (typeof hasEncryptedLocalVault === 'function' && hasEncryptedLocalVault() && !(window.VitiCrypto && window.VitiCrypto.isUnlocked())) {
     setSyncIndicatorState('vault_locked', 'Unlock vault before pushing encrypted data.');
     if (typeof openVaultModal === 'function') openVaultModal(true);
@@ -979,40 +1062,31 @@ async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
       await pendingVaultPersistPromise.catch(() => {});
     }
     isSyncPushInFlight = true;
-    setSyncIndicatorState('syncing', 'Checking version & uploading ledger...');
+    setSyncIndicatorState('syncing', 'Checking version & uploading to Turso...');
     try {
-      const { data: currentRemote, error: readErr } = await supabaseClient
-        .from('vitiledger_state')
-        .select('payload, updated_at')
-        .eq('user_id', supabaseUser.id)
-        .maybeSingle();
-
-      if (readErr) {
-        console.error('Cloud version check error:', readErr);
-        setSyncIndicatorState('error', readErr.message);
-        if (notify) showToast(`Cloud sync failed: ${readErr.message}`);
-        return;
-      }
+      await ensureTursoSchema(cfg);
+      const profileId = await computeProfileKeyId(cfg.profileKey);
+      const currentRemote = await fetchTursoRemoteRow(profileId, cfg);
 
       let remoteUnwrappedPayload = null;
       if (currentRemote && currentRemote.payload) {
         const unwrapped = await unwrapIncomingCloudPayload(currentRemote.payload);
         if (unwrapped.status === 'locked') {
           pendingLockedRemoteEnvelope = currentRemote.payload;
-          setSyncIndicatorState('vault_locked', 'Cloud row is encrypted; unlock vault before syncing.');
+          setSyncIndicatorState('vault_locked', 'Turso row is encrypted; unlock vault before syncing.');
           if (typeof openVaultModal === 'function') openVaultModal(true);
           return;
         }
         if (unwrapped.status === 'wrong_key') {
           if (!forceOverwrite) {
-            setSyncIndicatorState('error', 'Cloud row encrypted with an older/different vault key. Click "Push Now" in Cloud Sync to overwrite.');
-            if (notify) showToast('Cloud snapshot uses a different vault key — use Push Now to overwrite');
+            setSyncIndicatorState('error', 'Turso row encrypted with a different vault key. Click "Keep This Device -> Turso" or "Push This Device -> Turso" to overwrite.');
+            if (notify) showToast('Turso snapshot uses a different vault key — force push to overwrite');
             return;
           }
-          // When forceOverwrite is true (e.g., after re-keying or explicit push), allow overwriting the stale cloud envelope
           remoteUnwrappedPayload = null;
+        } else {
+          remoteUnwrappedPayload = unwrapped.payload;
         }
-        remoteUnwrappedPayload = unwrapped.payload;
       }
 
       const localFp = computePayloadFingerprint(buildSyncPayload());
@@ -1030,7 +1104,7 @@ async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
           openSyncConflictModal(
             remoteUnwrappedPayload,
             currentRemote.updated_at,
-            `Concurrent update detected (cloud version v${remoteVer || '?'} differs from last synced v${lastSyncedVersion}). Merge or choose which version to keep.`
+            `Concurrent update detected (Turso version v${remoteVer || '?'} differs from last synced v${lastSyncedVersion}). Merge or choose which version to keep.`
           );
           return;
         }
@@ -1042,67 +1116,29 @@ async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
       plainPayloadToPush.dataVersion = nextVersion;
       dataVersion = nextVersion;
 
-      // Encrypt outgoing payload if Zero-Knowledge Vault is active
       const wirePayload = await prepareOutgoingCloudPayload(plainPayloadToPush);
-
       const nowIso = new Date().toISOString();
-      let writeError = null;
 
-      if (currentRemote && currentRemote.updated_at && !forceOverwrite) {
-        const { data: updatedRows, error: updErr } = await supabaseClient
-          .from('vitiledger_state')
-          .update({
-            payload: wirePayload,
-            updated_at: nowIso
-          })
-          .eq('user_id', supabaseUser.id)
-          .eq('updated_at', currentRemote.updated_at)
-          .select('updated_at');
+      await executeTursoSql(
+        `INSERT INTO vitiledger_state (profile_key, payload_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(profile_key) DO UPDATE SET
+           payload_json = excluded.payload_json,
+           updated_at = excluded.updated_at`,
+        [profileId, JSON.stringify(wirePayload), nowIso],
+        cfg
+      );
 
-        if (updErr) {
-          writeError = updErr;
-        } else if (!updatedRows || updatedRows.length === 0) {
-          const { data: latestRow } = await supabaseClient
-            .from('vitiledger_state')
-            .select('payload, updated_at')
-            .eq('user_id', supabaseUser.id)
-            .maybeSingle();
-          if (latestRow && latestRow.payload) {
-            const latestUnwrapped = await unwrapIncomingCloudPayload(latestRow.payload);
-            if (latestUnwrapped.status === 'ok' && latestUnwrapped.payload) {
-              openSyncConflictModal(
-                latestUnwrapped.payload,
-                latestRow.updated_at,
-                'Another device saved changes at the exact same moment. Merge both ledgers or choose which copy to keep.'
-              );
-            }
-          }
-          return;
-        }
-      } else {
-        const { error: upsertErr } = await supabaseClient
-          .from('vitiledger_state')
-          .upsert({
-            user_id: supabaseUser.id,
-            payload: wirePayload,
-            updated_at: nowIso
-          }, { onConflict: 'user_id' });
-        writeError = upsertErr;
-      }
-
-      if (writeError) {
-        console.error('Cloud push error:', writeError);
-        setSyncIndicatorState('error', writeError.message);
-        if (notify) showToast(`Cloud push failed: ${writeError.message}`);
-        return;
-      }
-
-      clearLocalDirtyFlag(nowIso, supabaseUser.id, nextVersion);
+      clearLocalDirtyFlag(nowIso, profileId, nextVersion);
       setSyncIndicatorState('synced');
       if (notify) {
         const e2eTag = (window.VitiCrypto && window.VitiCrypto.isUnlocked()) ? ' [AES-256 Encrypted]' : '';
-        showToast(`Device data pushed to cloud (v${nextVersion})${e2eTag}!`);
+        showToast(`Pushed to Turso (v${nextVersion})${e2eTag}!`);
       }
+    } catch (err) {
+      console.error('Turso push error:', err);
+      setSyncIndicatorState('error', err.message || 'Turso push failed');
+      if (notify) showToast(`Turso push failed: ${err.message || 'check network/token'}`);
     } finally {
       isSyncPushInFlight = false;
     }
@@ -1112,32 +1148,33 @@ async function pushLocalStateToCloud(notify = false, forceOverwrite = false) {
 }
 
 async function pullCloudStateToLocal(triggerSource = 'manual') {
-  if (!supabaseClient || !supabaseUser) return;
+  const cfg = getTursoConfig();
+  if (!cfg.url || !cfg.authToken || !cfg.profileKey) return;
   const notify = triggerSource === true || triggerSource === 'manual';
   const sourceLabel = typeof triggerSource === 'string' ? triggerSource : (triggerSource ? 'manual' : 'startup');
 
-  setSyncIndicatorState('syncing', 'Checking cloud ledger...');
-  const { data, error } = await supabaseClient
-    .from('vitiledger_state')
-    .select('payload, updated_at')
-    .eq('user_id', supabaseUser.id)
-    .maybeSingle();
-
-  if (error) {
-    console.error('Cloud pull error:', error);
-    setSyncIndicatorState('error', error.message);
-    if (notify) showToast(`Cloud fetch failed: ${error.message}`);
-    return;
+  if (sourceLabel !== 'poll') {
+    setSyncIndicatorState('syncing', 'Checking Turso ledger...');
   }
 
-  if (!data || !data.payload || Object.keys(data.payload).length === 0) {
-    await pushLocalStateToCloud(false);
-    if (notify || sourceLabel === 'signin') showToast('Initialized cloud ledger with current device data');
-    return;
-  }
+  try {
+    await ensureTursoSchema(cfg);
+    const profileId = await computeProfileKeyId(cfg.profileKey);
+    const row = await fetchTursoRemoteRow(profileId, cfg);
 
-  const remoteUpdated = data.updated_at || new Date().toISOString();
-  await evaluateAndApplyRemoteState(data.payload, remoteUpdated, sourceLabel);
+    if (!row || !row.payload || Object.keys(row.payload).length === 0) {
+      await pushLocalStateToCloud(false);
+      if (notify) showToast('Initialized Turso ledger with current device data');
+      return;
+    }
+
+    const remoteUpdated = row.updated_at || new Date().toISOString();
+    await evaluateAndApplyRemoteState(row.payload, remoteUpdated, sourceLabel, profileId);
+  } catch (err) {
+    console.error('Turso pull error:', err);
+    setSyncIndicatorState('error', err.message || 'Turso fetch failed');
+    if (notify) showToast(`Turso fetch failed: ${err.message || 'check network/token'}`);
+  }
 }
 
 async function forceCloudSyncNow() {
@@ -1146,37 +1183,4 @@ async function forceCloudSyncNow() {
     return;
   }
   await pullCloudStateToLocal('manual');
-}
-
-function subscribeToCloudRealtime() {
-  if (!supabaseClient || !supabaseUser) return;
-  if (supabaseRealtimeChannel) {
-    supabaseClient.removeChannel(supabaseRealtimeChannel);
-  }
-
-  supabaseRealtimeChannel = supabaseClient
-    .channel(`vitiledger-sync-${supabaseUser.id}`)
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'vitiledger_state',
-        filter: `user_id=eq.${supabaseUser.id}`
-      },
-      async (change) => {
-        const newRow = change.new;
-        if (!newRow || !newRow.payload) return;
-        if (isSyncPushInFlight) return;
-        if (newRow.updated_at && newRow.updated_at === lastSyncedTimestamp) return;
-
-        const remoteUpdated = newRow.updated_at || new Date().toISOString();
-        await evaluateAndApplyRemoteState(newRow.payload, remoteUpdated, 'realtime');
-      }
-    )
-    .subscribe((status) => {
-      if (status === 'SUBSCRIBED' && !pendingConflictState) {
-        setSyncIndicatorState('synced');
-      }
-    });
 }

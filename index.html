@@ -7,8 +7,6 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1"></script>
   <script src="https://unpkg.com/lucide@1.48.0"></script>
-  <!-- Supabase JS v2 SDK for Realtime Cross-Device Sync & Auth -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- PDF.js for client-side PDF parsing (M-PAiSA & BSP statements) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Tesseract.js for scanned/image-only PDF OCR fallback -->
@@ -86,7 +84,7 @@
       <div class="px-4 py-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs">
         <button type="button" onclick="openCloudSyncModal()" class="flex items-center gap-2 text-slate-300 hover:text-white transition text-left">
           <span id="sidebarSyncDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
-          <span id="sidebarSyncLabel" class="font-medium truncate max-w-[135px]">Cloud Sync: Local</span>
+          <span id="sidebarSyncLabel" class="font-medium truncate max-w-[135px]">Turso Sync: Local</span>
         </button>
         <button type="button" onclick="openCloudSyncModal()" class="text-[11px] font-semibold text-emerald-400 hover:underline">Setup</button>
       </div>
@@ -125,7 +123,7 @@
             <i id="vaultLockIcon" data-lucide="lock-open" class="w-3.5 h-3.5 text-slate-500"></i>
             <span id="vaultLockLabel" class="hidden sm:inline">Vault: Off</span>
           </button>
-          <button id="headerSyncBtn" type="button" onclick="openCloudSyncModal()" title="Supabase Realtime Cloud Sync" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
+          <button id="headerSyncBtn" type="button" onclick="openCloudSyncModal()" title="Turso Cloud SQLite Sync" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
             <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
             <span id="headerSyncLabel" class="hidden sm:inline">Local Only</span>
           </button>
@@ -156,7 +154,7 @@
         <div class="pt-2 mt-2 border-t border-slate-800 flex items-center justify-between px-3">
           <button type="button" onclick="openCloudSyncModal(); toggleMobileMenu()" class="text-xs text-amber-300 font-semibold flex items-center gap-1.5">
             <span id="mobileSyncDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
-            <span id="mobileSyncLabel">Cloud Sync (Setup / Login)</span>
+            <span id="mobileSyncLabel">Turso Sync (Setup)</span>
           </button>
         </div>
         <div class="pt-2 mt-2 border-t border-slate-800 flex items-center gap-3 px-3">
@@ -757,17 +755,17 @@
     </div>
   </div>
 
-  <!-- MODAL 4: SUPABASE REALTIME CLOUD SYNC & AUTH -->
+  <!-- MODAL 4: TURSO CLOUD SQLITE SYNC -->
   <div id="cloudSyncModal" role="dialog" aria-modal="true" aria-labelledby="cloudSyncModalTitle" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
         <div class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
-            <i data-lucide="cloud" class="w-4 h-4"></i>
+            <i data-lucide="database" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 id="cloudSyncModalTitle" class="font-bold text-slate-900 text-sm">Supabase Real-Time Cross-Device Sync</h3>
-            <p class="text-[11px] text-slate-500">Sync your FJD ledger, budgets, accounts &amp; rules live across PC and phone</p>
+            <h3 id="cloudSyncModalTitle" class="font-bold text-slate-900 text-sm">Turso Free-Tier Cloud Sync</h3>
+            <p class="text-[11px] text-slate-500">Sync your FJD ledger, budgets, accounts &amp; rules over Turso SQLite HTTP</p>
           </div>
         </div>
         <button type="button" onclick="closeCloudSyncModal()" aria-label="Close cloud sync modal" class="text-slate-400 hover:text-slate-600 p-1">
@@ -782,91 +780,71 @@
             <span id="modalSyncDot" class="w-2.5 h-2.5 rounded-full bg-slate-400 shrink-0"></span>
             <div>
               <div id="modalSyncHeadline" class="font-bold text-slate-800">Not Connected (Browser Local Mode)</div>
-              <div id="modalSyncSubtext" class="text-[11px] text-slate-500">Connect your free Supabase project below to sync automatically.</div>
+              <div id="modalSyncSubtext" class="text-[11px] text-slate-500">Connect your free Turso database below to sync across devices.</div>
             </div>
           </div>
           <button type="button" id="manualSyncNowBtn" onclick="forceCloudSyncNow()" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0">Sync Now</button>
         </div>
 
-        <!-- Step 1: Project URL & Anon Key -->
+        <!-- Step 1: Turso Database URL, Token & Sync Profile Key -->
         <div class="space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="font-bold text-slate-800 uppercase tracking-wider text-[11px]">1. Supabase Project Credentials</span>
-            <button type="button" onclick="toggleSqlSetupBox()" class="text-emerald-600 hover:underline font-semibold text-[11px]">View 1-Click SQL Setup &darr;</button>
+            <span class="font-bold text-slate-800 uppercase tracking-wider text-[11px]">1. Turso Database Connection</span>
+            <button type="button" onclick="toggleSqlSetupBox()" class="text-emerald-600 hover:underline font-semibold text-[11px]">View SQLite Table Setup &darr;</button>
           </div>
           <div class="grid grid-cols-1 gap-2.5">
             <div>
-              <label class="block font-medium text-slate-700 mb-1">Project URL</label>
-              <input type="url" id="sbUrlInput" placeholder="https://your-project-id.supabase.co" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 font-mono text-[11px]">
+              <label class="block font-medium text-slate-700 mb-1">Database URL (<code>libsql://...</code> or <code>https://...</code>)</label>
+              <input type="text" id="trUrlInput" placeholder="libsql://your-db-your-org.turso.io" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 font-mono text-[11px]">
             </div>
             <div>
-              <label class="block font-medium text-slate-700 mb-1">Publishable / Anon Public Key</label>
-              <input type="password" id="sbAnonKeyInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 font-mono text-[11px]">
+              <label class="block font-medium text-slate-700 mb-1">Database Auth Token</label>
+              <input type="password" id="trTokenInput" placeholder="eyJhbGciOiJFZERTQSIs..." class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 font-mono text-[11px]">
+            </div>
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Sync Profile Passphrase / ID (Use same value on PC &amp; Phone)</label>
+              <input type="text" id="trProfileKeyInput" placeholder="e.g., kavish-vitiledger-fjd" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 font-mono text-[11px]">
             </div>
           </div>
+          <p class="text-[10px] text-slate-500 leading-snug">
+            <strong>Security note:</strong> Browser clients connect directly to Turso over HTTPS—use a read/write token scoped to this database, and enable the AES-256 Vault above if you want end-to-end encryption before storing payloads in Turso.
+          </p>
           <div class="flex items-center justify-between gap-2 pt-1">
-            <button type="button" onclick="saveSupabaseConfig()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">Save Project Config</button>
-            <button type="button" onclick="clearSupabaseConfig()" class="text-rose-600 hover:underline font-medium">Disconnect</button>
+            <button type="button" onclick="saveTursoConfig()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">Save &amp; Connect Turso</button>
+            <button type="button" onclick="clearTursoConfig()" class="text-rose-600 hover:underline font-medium">Disconnect</button>
           </div>
         </div>
 
-        <!-- Collapsible SQL Setup Guide -->
+        <!-- Collapsible SQLite Setup Guide -->
         <div id="sqlSetupBox" class="hidden p-3.5 rounded-xl bg-slate-900 text-slate-200 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-[11px] font-bold text-emerald-400">Run this once in Supabase &rarr; SQL Editor:</span>
-            <button type="button" onclick="copySupabaseSql()" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-semibold">Copy SQL</button>
+            <span class="text-[11px] font-bold text-emerald-400">Run this once via <code>turso db shell &lt;db-name&gt;</code>:</span>
+            <button type="button" onclick="copyTursoSql()" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-semibold">Copy SQL</button>
           </div>
-          <pre id="supabaseSetupSqlCode" class="text-[10px] font-mono text-emerald-200 overflow-x-auto whitespace-pre leading-relaxed">create table if not exists public.vitiledger_state (
-  user_id uuid primary key references auth.users(id) on delete cascade,
-  payload jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now()
-);
-
-alter table public.vitiledger_state enable row level security;
-
-create policy "Users manage own VitiLedger state"
-  on public.vitiledger_state
-  for all
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
-alter publication supabase_realtime add table public.vitiledger_state;</pre>
+          <pre id="tursoSetupSqlCode" class="text-[10px] font-mono text-emerald-200 overflow-x-auto whitespace-pre leading-relaxed">CREATE TABLE IF NOT EXISTS vitiledger_state (
+  profile_key TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);</pre>
         </div>
 
-        <!-- Step 2: Account Sign-In / Sign-Up -->
-        <div id="sbAuthSection" class="space-y-3 pt-3 border-t border-slate-200">
-          <span class="font-bold text-slate-800 uppercase tracking-wider text-[11px] block">2. Account Login (Use Same Email on PC &amp; Phone)</span>
-
-          <!-- Signed-Out Form -->
-          <div id="sbSignedOutForm" class="space-y-2.5">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label class="block font-medium text-slate-700 mb-1">Email</label>
-                <input type="email" id="sbEmailInput" placeholder="you@example.com" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
-              </div>
-              <div>
-                <label class="block font-medium text-slate-700 mb-1">Password</label>
-                <input type="password" id="sbPasswordInput" onkeydown="if(event.key==='Enter'){event.preventDefault();signInSupabase();}" placeholder="Min 6 characters" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500">
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 pt-1">
-              <button type="button" id="sbSignInBtn" onclick="signInSupabase()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm">Sign In</button>
-              <button type="button" id="sbSignUpBtn" onclick="signUpSupabase()" class="px-4 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold">Create Account</button>
-            </div>
+        <!-- Step 2: Manual Sync Controls -->
+        <div id="trSyncActionsSection" class="space-y-3 pt-3 border-t border-slate-200">
+          <span class="font-bold text-slate-800 uppercase tracking-wider text-[11px] block">2. Manual Push / Pull Controls</span>
+          <div id="trDisconnectedNotice" class="text-[11px] text-slate-500">
+            Save your Turso URL, token, and sync profile above to enable automatic push/pull sync.
           </div>
-
-          <!-- Signed-In Panel -->
-          <div id="sbSignedInPanel" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+          <div id="trConnectedPanel" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div>
-                <div class="text-[11px] text-emerald-700 font-semibold">Signed in &amp; Realtime Sync Active</div>
-                <div id="sbSignedInEmail" class="text-xs font-bold text-slate-900"></div>
+                <div class="text-[11px] text-emerald-700 font-semibold">Connected to Turso SQLite</div>
+                <div id="trConnectedProfileLabel" class="text-xs font-bold text-slate-900"></div>
               </div>
-              <button type="button" onclick="signOutSupabase()" class="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold">Sign Out</button>
+              <button type="button" onclick="clearTursoConfig()" class="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold">Disconnect</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-emerald-200/70">
-              <button type="button" onclick="pushLocalStateToCloud(true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold">Push This Device &rarr; Cloud</button>
-              <button type="button" onclick="pullCloudStateToLocal(true)" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-[11px] font-semibold">Pull Cloud &rarr; This Device</button>
+              <button type="button" onclick="pushLocalStateToCloud(true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold">Push This Device &rarr; Turso</button>
+              <button type="button" onclick="pullCloudStateToLocal(true)" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-[11px] font-semibold">Pull Turso &rarr; This Device</button>
             </div>
           </div>
         </div>
@@ -883,8 +861,8 @@ alter publication supabase_realtime add table public.vitiledger_state;</pre>
             <i data-lucide="git-compare" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 id="syncConflictTitle" class="font-bold text-slate-900 text-sm">Cloud vs. Local Sync Conflict</h3>
-            <p id="syncConflictSubtitle" class="text-[11px] text-amber-800">Both this device and Supabase have different changes — choose how to resolve.</p>
+            <h3 id="syncConflictTitle" class="font-bold text-slate-900 text-sm">Turso Cloud vs. Local Sync Conflict</h3>
+            <p id="syncConflictSubtitle" class="text-[11px] text-amber-800">Both this device and Turso have different changes — choose how to resolve.</p>
           </div>
         </div>
         <button type="button" onclick="deferSyncConflict()" aria-label="Defer conflict resolution" class="text-slate-400 hover:text-slate-600 p-1">
@@ -908,7 +886,7 @@ alter publication supabase_realtime add table public.vitiledger_state;</pre>
 
           <div class="p-3.5 rounded-xl border-2 border-sky-200 bg-sky-50/50 space-y-1.5">
             <div class="flex items-center justify-between">
-              <span class="font-bold text-sky-900 uppercase tracking-wider text-[10px]">Supabase (Cloud)</span>
+              <span class="font-bold text-sky-900 uppercase tracking-wider text-[10px]">Turso (Cloud)</span>
               <span id="conflictCloudBadge" class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-semibold">Remote</span>
             </div>
             <div id="conflictCloudStats" class="font-bold text-slate-900 text-sm"></div>
@@ -928,11 +906,11 @@ alter publication supabase_realtime add table public.vitiledger_state;</pre>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button type="button" onclick="resolveConflictKeepLocal()" class="p-3 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 text-left transition">
-              <div class="font-bold text-xs">Keep This Device &rarr; Cloud</div>
+              <div class="font-bold text-xs">Keep This Device &rarr; Turso</div>
               <div class="text-[10px] text-emerald-800 mt-0.5">Overwrite cloud with this device's ledger</div>
             </button>
             <button type="button" onclick="resolveConflictUseCloud()" class="p-3 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-950 text-left transition">
-              <div class="font-bold text-xs">Use Cloud &rarr; This Device</div>
+              <div class="font-bold text-xs">Use Turso &rarr; This Device</div>
               <div class="text-[10px] text-sky-800 mt-0.5">Replace local data with the cloud snapshot</div>
             </button>
           </div>
@@ -992,7 +970,7 @@ alter publication supabase_realtime add table public.vitiledger_state;</pre>
       <button type="button" id="resetVaultLink" onclick="showResetVaultConfirm()" class="hidden text-[11px] text-slate-400 hover:text-red-600 underline">Forgot passcode? Reset this device's vault</button>
 
       <div id="resetVaultConfirmBox" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-[11px] text-red-900 space-y-2">
-        <p><strong>This permanently erases the encrypted ledger stored on this device.</strong> There is no way to recover it without the original passcode — this cannot be undone. If this device is synced to Supabase, the cloud copy is left encrypted with the old passcode until you push fresh data.</p>
+        <p><strong>This permanently erases the encrypted ledger stored on this device.</strong> There is no way to recover it without the original passcode — this cannot be undone. If this device is synced to Turso, the cloud copy is left encrypted with the old passcode until you push fresh data.</p>
         <div class="flex items-center gap-2">
           <button type="button" onclick="confirmResetVault()" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold">Yes, erase &amp; start over</button>
           <button type="button" onclick="cancelResetVaultConfirm()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 font-medium">Cancel</button>

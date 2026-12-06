@@ -53,7 +53,7 @@ function openVaultModal(forceLockScreen = false) {
   resetConfirmBox?.classList.add('hidden');
 
   if (isUnlocked && !forceLockScreen) {
-    statusBox.innerHTML = '<strong class="text-emerald-700">Vault Active &amp; Unlocked:</strong> Local storage and Supabase cloud payloads are end-to-end encrypted with AES-256-GCM. Plaintext keys are purged.';
+    statusBox.innerHTML = '<strong class="text-emerald-700">Vault Active &amp; Unlocked:</strong> Local storage and Turso cloud payloads are end-to-end encrypted with AES-256-GCM. Plaintext keys are purged.';
     lockNowBtn?.classList.remove('hidden');
     closeBtn?.classList.remove('hidden');
     resetLink?.classList.add('hidden');
@@ -68,7 +68,7 @@ function openVaultModal(forceLockScreen = false) {
     if (hasVault) { resetLink?.classList.remove('hidden'); } else { resetLink?.classList.add('hidden'); }
     if (submitBtn) submitBtn.textContent = 'Unlock Vault';
   } else {
-    statusBox.innerHTML = '<strong>Zero-Knowledge Encryption Off:</strong> Set a passcode to encrypt your ledger locally (<code>vl_encrypted_vault_v1</code>) and end-to-end in Supabase before upload.';
+    statusBox.innerHTML = '<strong>Zero-Knowledge Encryption Off:</strong> Set a passcode to encrypt your ledger locally (<code>vl_encrypted_vault_v1</code>) and end-to-end in Turso before upload.';
     lockNowBtn?.classList.add('hidden');
     closeBtn?.classList.remove('hidden');
     resetLink?.classList.add('hidden');
@@ -95,7 +95,7 @@ function cancelResetVaultConfirm() {
 function confirmResetVault() {
   // Irrecoverable by design: there is no key escrow, so this is the only way
   // back in once a passcode is lost. Wipes the LOCAL encrypted vault only —
-  // see the confirmation copy for the Supabase caveat.
+  // see the confirmation copy for the Turso cloud caveat.
   localStorage.removeItem(VAULT_STORAGE_KEY);
   if (window.VitiCrypto) window.VitiCrypto.lock();
   if (typeof pendingLockedRemoteEnvelope !== 'undefined') pendingLockedRemoteEnvelope = null;
@@ -139,7 +139,7 @@ async function completeLocalVaultUnlock(pass) {
   if (typeof populateMonthFilterDropdown === 'function') populateMonthFilterDropdown();
   if (typeof renderAll === 'function') renderAll();
   showToast('Vault unlocked & ledger decrypted');
-  if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
+  if (typeof isTursoSyncActive === 'function' && isTursoSyncActive() && typeof pullCloudStateToLocal === 'function') {
     await pullCloudStateToLocal('startup');
   }
 }
@@ -179,8 +179,8 @@ async function handleVaultPasscodeSubmit(event) {
       if (typeof populateCategoryDropdowns === 'function') populateCategoryDropdowns();
       if (typeof populateMonthFilterDropdown === 'function') populateMonthFilterDropdown();
       if (typeof renderAll === 'function') renderAll();
-      showToast('Vault unlocked with this device & synced from the cloud');
-      if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pullCloudStateToLocal === 'function') {
+      showToast('Vault unlocked with this device & synced from Turso');
+      if (typeof isTursoSyncActive === 'function' && isTursoSyncActive() && typeof pullCloudStateToLocal === 'function') {
         await pullCloudStateToLocal('startup');
       }
     } else if (wasAlreadyUnlocked || (!hasVault && !remoteEnvelope)) {
@@ -192,7 +192,7 @@ async function handleVaultPasscodeSubmit(event) {
       if (typeof restoreModalFocusIfNoneOpen === 'function') restoreModalFocusIfNoneOpen();
       updateVaultBadgeUI();
       showToast(wasAlreadyUnlocked ? 'Vault passcode updated & re-encrypted' : 'Zero-knowledge vault enabled — plaintext purged');
-      if (typeof supabaseUser !== 'undefined' && supabaseUser && typeof pushLocalStateToCloud === 'function') {
+      if (typeof isTursoSyncActive === 'function' && isTursoSyncActive() && typeof pushLocalStateToCloud === 'function') {
         await pushLocalStateToCloud(true, true);
       }
     } else {
@@ -369,7 +369,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   const payCycleEl = document.getElementById('payCycleMode'); if (payCycleEl) payCycleEl.value = payCycleMode;
   renderAll();
   await initVaultOnBoot();
-  initSupabaseSync();
+  if (typeof initTursoSync === 'function') {
+    await initTursoSync();
+  }
 });
 
 function populateMonthFilterDropdown(preferredMonth = null) {

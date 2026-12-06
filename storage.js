@@ -153,7 +153,7 @@ const PLAINTEXT_STATE_KEYS = [
 function getPlaintextStateSnapshot() {
   return {
     app: 'VitiLedger',
-    version: 33,
+    version: 34,
     dataVersion: Number(dataVersion) || 1,
     payCycleMode,
     categories: CATEGORIES,
@@ -315,7 +315,7 @@ function exportCSV() {
 function exportData() {
   const payload = {
     app: 'VitiLedger',
-    version: 33,
+    version: 34,
     dataVersion,
     exportedAt: new Date().toISOString(),
     payCycleMode,
@@ -366,15 +366,10 @@ function handleRestoreBackupFile(event) {
       const accCount = hasAccounts ? parsed.accounts.length : accounts.length;
       const exportedLabel = parsed.exportedAt ? ` (exported ${parsed.exportedAt.slice(0, 10)})` : '';
       const confirmed = confirm(
-        `Restore backup from "${file.name}"${exportedLabel}?
-
-` +
-        `This will replace current browser data with:
-` +
-        `• ${txCount} transactions
-` +
-        `• ${accCount} accounts
-` +
+        `Restore backup from "${file.name}"${exportedLabel}?\n\n` +
+        `This will replace current browser data with:\n` +
+        `• ${txCount} transactions\n` +
+        `• ${accCount} accounts\n` +
         `• ${hasCategories ? parsed.categories.length : CATEGORIES.length} categories & budgets`
       );
       if (!confirmed) return;
