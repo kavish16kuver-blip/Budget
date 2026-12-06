@@ -107,3 +107,124 @@ textarea:focus-visible {
   aside, header, #toast, .nav-btn { display: none !important; }
   main { overflow: visible !important; padding: 0 !important; }
 }
+
+/* ============================================================
+   DARK MODE
+   Toggled via a `dark` class on <html> (see the init + toggle
+   scripts in index.html), persisted in localStorage. These
+   rules re-target the SAME Tailwind utility classes already
+   used throughout the markup, so the markup itself doesn't
+   need dark: variants added to every element.
+   ============================================================ */
+
+.dark body { background-color: #192A27; }
+
+/* Room for the fixed mobile bottom-nav bar; desktop has none. */
+@media (max-width: 767px) {
+  main.flex-1 {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+#vitiBottomNav {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* --- Surfaces --- */
+.dark .bg-white { background-color: #253A37; }
+.dark .bg-slate-50 { background-color: #192A27; }
+.dark .bg-slate-100 { background-color: #364E4B; }
+.dark .bg-slate-200 { background-color: #4A6662; }
+.dark .hover\:bg-slate-50:hover { background-color: #364E4B; }
+.dark .hover\:bg-slate-100:hover { background-color: #4A6662; }
+.dark .hover\:bg-slate-200:hover { background-color: #526360; }
+.dark .disabled\:bg-slate-300:disabled { background-color: #4A6662; }
+
+/* --- Text --- */
+.dark .text-slate-900 { color: #F7FAFA; }
+.dark .text-slate-800 { color: #EDF2F2; }
+.dark .text-slate-700 { color: #DAE4E3; }
+.dark .text-slate-600 { color: #BCCDCA; }
+.dark .hover\:text-slate-600:hover { color: #EDF2F2; }
+.dark .hover\:text-slate-800:hover { color: #F7FAFA; }
+
+/* --- Borders --- */
+.dark .border-slate-100,
+.dark .border-slate-200 { border-color: #364E4B; }
+.dark .border-slate-300 { border-color: #4A6662; }
+
+/* --- Semantic badges: light fill + saturated text, re-tinted
+   for a dark surface instead of removed. --- */
+.dark .bg-emerald-50,
+.dark .bg-emerald-100,
+.dark .bg-emerald-200 { background-color: #114D3D; }
+.dark .text-emerald-600,
+.dark .text-emerald-700,
+.dark .text-emerald-800,
+.dark .text-emerald-900,
+.dark .text-emerald-950 { color: #64D6B7; }
+.dark .border-emerald-200,
+.dark .border-emerald-300,
+.dark .border-emerald-400 { border-color: #156F57; }
+
+.dark .bg-rose-50,
+.dark .bg-rose-100 { background-color: #47181E; }
+.dark .text-rose-600,
+.dark .text-rose-700,
+.dark .text-rose-900 { color: #D26876; }
+.dark .border-rose-200,
+.dark .border-rose-300 { border-color: #671D27; }
+
+.dark .bg-amber-50,
+.dark .bg-amber-100,
+.dark .bg-amber-200,
+.dark .bg-amber-300 { background-color: #493415; }
+.dark .text-amber-300,
+.dark .text-amber-600,
+.dark .text-amber-700,
+.dark .text-amber-800,
+.dark .text-amber-900,
+.dark .text-amber-950 { color: #DFAA5B; }
+.dark .border-amber-200,
+.dark .border-amber-300 { border-color: #6B4B19; }
+
+.dark .bg-sky-50,
+.dark .bg-sky-100 { background-color: #0C4A6E; }
+.dark .text-sky-400,
+.dark .text-sky-800,
+.dark .text-sky-900,
+.dark .text-sky-950 { color: #7DD3FC; }
+.dark .border-sky-200,
+.dark .border-sky-300 { border-color: #075985; }
+
+.dark .bg-blue-50 { background-color: #1E3A5F; }
+.dark .text-blue-600 { color: #60A5FA; }
+
+/* --- Form fields: one rule instead of touching every input/select --- */
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #192A27;
+  color: #EDF2F2;
+  border-color: #364E4B;
+}
+.dark input::placeholder,
+.dark textarea::placeholder { color: #658681; }
+
+/* --- Ledger table hover, dark variant --- */
+.dark #full-tx-body tr:hover,
+.dark #recent-tx-body tr:hover { background-color: #253A37; }
+
+/* --- Scrollbar, dark variant --- */
+.dark .custom-scrollbar::-webkit-scrollbar-track { background: #192A27; }
+.dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #4A6662; }
+.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #658681; }
+.dark .custom-scrollbar { scrollbar-color: #4A6662 #192A27; }
+
+/* --- The two Chart.js cards: analytics.js (not part of the upload)
+   draws their axis/legend text in colors tuned for a light card, so
+   these two stay on a light surface even in dark mode rather than
+   risking invisible dark-on-dark chart text. --- */
+.dark .chart-card-keep-light { background-color: #ffffff !important; }
+.dark .chart-card-keep-light h3 { color: #253A37 !important; }
+.dark .chart-card-keep-light p,
+.dark .chart-card-keep-light span { color: #658681 !important; }

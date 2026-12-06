@@ -2,6 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('vitiTheme');
+        var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>VitiLedger — Personal Finance, Budgeting & AI Receipt/Statement Scanner</title>
   <meta name="theme-color" content="#ffffff" />
@@ -62,23 +71,6 @@
     }
   </script>
   <link rel="stylesheet" href="styles.css" />
-
-  <style id="viti-bottom-bar-fix">
-    html, body {
-      background-color: #f8fafc !important;
-      margin: 0;
-      padding: 0;
-    }
-    /* Match bottom area to clean neutral bar like Facebook */
-    main.flex-1 {
-      background-color: #f8fafc !important;
-      padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
-    }
-    #vitiBottomNav {
-      padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
-      background-color: #ffffff;
-    }
-  </style>
 
 </head>
 <body class="text-slate-800 antialiased">
@@ -189,6 +181,11 @@
             <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
             <span id="headerSyncLabel" class="hidden sm:inline">Local Only</span>
           </button>
+
+          <button id="themeToggleBtn" type="button" onclick="toggleVitiTheme()" title="Toggle dark mode" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-2 rounded-lg transition">
+            <i id="themeToggleIconSun" data-lucide="sun" class="w-3.5 h-3.5"></i>
+            <i id="themeToggleIconMoon" data-lucide="moon" class="w-3.5 h-3.5 hidden"></i>
+          </button>
         </div>
       </header>
 
@@ -286,14 +283,14 @@
 
           <!-- Charts Row -->
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm chart-card-keep-light">
               <h3 class="font-display text-sm font-semibold text-slate-800 mb-4">Spending by Category</h3>
               <div class="h-60 relative flex items-center justify-center">
                 <canvas id="categoryChart"></canvas>
               </div>
             </div>
 
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm lg:col-span-2">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm lg:col-span-2 chart-card-keep-light">
               <div class="flex items-center justify-between gap-2 mb-4">
                 <div>
                   <h3 class="font-display text-sm font-semibold text-slate-800">6-Month Income vs. Expense Trend</h3>
@@ -1070,6 +1067,32 @@
       const btn = document.getElementById('installPwaBtn');
       if (btn) btn.classList.add('hidden');
     };
+  </script>
+
+  <script>
+    // Dark mode: toggles <html class="dark">, persists the choice, and
+    // keeps the PWA chrome (status-bar/nav-bar theme-color + the sun/moon
+    // icon) in sync with it.
+    window.updateVitiThemeChrome = function (isDark) {
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', isDark ? '#253A37' : '#ffffff');
+      var sun = document.getElementById('themeToggleIconSun');
+      var moon = document.getElementById('themeToggleIconMoon');
+      if (sun && moon) {
+        sun.classList.toggle('hidden', isDark);
+        moon.classList.toggle('hidden', !isDark);
+      }
+    };
+
+    window.toggleVitiTheme = function () {
+      var isDark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem('vitiTheme', isDark ? 'dark' : 'light'); } catch (e) {}
+      window.updateVitiThemeChrome(isDark);
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+      window.updateVitiThemeChrome(document.documentElement.classList.contains('dark'));
+    });
   </script>
 
   <!-- Mobile Bottom Navigation Bar (Facebook-style neutral bar) -->
