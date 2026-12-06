@@ -143,7 +143,8 @@ textarea:focus-visible {
 .dark .text-slate-900 { color: #F7FAFA; }
 .dark .text-slate-800 { color: #EDF2F2; }
 .dark .text-slate-700 { color: #DAE4E3; }
-.dark .text-slate-600 { color: #BCCDCA; }
+.dark .text-slate-600,
+.dark .text-slate-500 { color: #BCCDCA; }
 .dark .hover\:text-slate-600:hover { color: #EDF2F2; }
 .dark .hover\:text-slate-800:hover { color: #F7FAFA; }
 
@@ -151,6 +152,8 @@ textarea:focus-visible {
 .dark .border-slate-100,
 .dark .border-slate-200 { border-color: #364E4B; }
 .dark .border-slate-300 { border-color: #4A6662; }
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #364E4B; }
+.dark .divide-slate-200\/70 > :not([hidden]) ~ :not([hidden]) { border-color: #4A6662; }
 
 /* --- Semantic badges: light fill + saturated text, re-tinted
    for a dark surface instead of removed. --- */
@@ -173,6 +176,10 @@ textarea:focus-visible {
 .dark .text-rose-900 { color: #D26876; }
 .dark .border-rose-200,
 .dark .border-rose-300 { border-color: #671D27; }
+
+.dark .bg-red-50 { background-color: #47181E; }
+.dark .text-red-900 { color: #D26876; }
+.dark .border-red-200 { border-color: #671D27; }
 
 .dark .bg-amber-50,
 .dark .bg-amber-100,
