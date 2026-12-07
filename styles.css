@@ -230,11 +230,28 @@ textarea:focus-visible {
 .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #454544; }
 .dark .custom-scrollbar { scrollbar-color: #363636 #121212; }
 
+/* --- Hero cards (Safe Daily Spend, Net Worth, Advisor banner): these
+   are always-dark by design, via the Tailwind config's own slate/
+   emerald gradient stops rather than this file - so they didn't pick
+   up the neutral-gray fix above and stayed on the old teal-tinted
+   values. Re-pointed to the same neutral scale for one consistent
+   dark surface everywhere. --- */
+.dark .bg-gradient-to-br.from-slate-900.to-slate-800 {
+  background-image: linear-gradient(to bottom right, #1A1A1A, #242424);
+}
+.dark .bg-gradient-to-br.from-slate-900.to-emerald-950 {
+  background-image: linear-gradient(to bottom right, #1A1A1A, #0A0A0A);
+}
+.dark .bg-gradient-to-r.from-slate-900.via-slate-800.to-emerald-950 {
+  background-image: linear-gradient(to right, #1A1A1A, #242424, #0A0A0A);
+}
+
 /* --- The two Chart.js cards: analytics.js (not part of the upload)
    draws their axis/legend text in colors tuned for a light card, so
-   these two stay on a light surface even in dark mode rather than
-   risking invisible dark-on-dark chart text. --- */
-.dark .chart-card-keep-light { background-color: #ffffff !important; }
-.dark .chart-card-keep-light h3 { color: #253A37 !important; }
+   these stay light rather than risking invisible dark-on-dark chart
+   text - a soft off-white instead of stark pure white, so it reads
+   as an intentional surface rather than a hole in the dark page. --- */
+.dark .chart-card-keep-light { background-color: #EDEDEC !important; }
+.dark .chart-card-keep-light h3 { color: #2B2B2A !important; }
 .dark .chart-card-keep-light p,
-.dark .chart-card-keep-light span { color: #658681 !important; }
+.dark .chart-card-keep-light span { color: #6B6B69 !important; }
