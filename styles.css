@@ -249,9 +249,9 @@ textarea:focus-visible {
 /* --- The two Chart.js cards: analytics.js (not part of the upload)
    draws their axis/legend text in colors tuned for a light card, so
    these stay light rather than risking invisible dark-on-dark chart
-   text - a soft off-white instead of stark pure white, so it reads
+   text - a warm cream/parchment instead of stark white, so it reads
    as an intentional surface rather than a hole in the dark page. --- */
-.dark .chart-card-keep-light { background-color: #EDEDEC !important; }
-.dark .chart-card-keep-light h3 { color: #2B2B2A !important; }
+.dark .chart-card-keep-light { background-color: #F3ECDC !important; }
+.dark .chart-card-keep-light h3 { color: #3A332A !important; }
 .dark .chart-card-keep-light p,
-.dark .chart-card-keep-light span { color: #6B6B69 !important; }
+.dark .chart-card-keep-light span { color: #786D5B !important; }
