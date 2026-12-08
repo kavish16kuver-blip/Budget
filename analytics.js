@@ -300,6 +300,49 @@ function editBudgetLimit(cat) {
 
 
 // --- NET WORTH, UTOF & DEBT CALCULATOR ---
+
+// Keeps an account's balance in sync with the ledger: called whenever a
+// transaction is added, edited, deleted or split, for whichever ONE account
+// (if any) has linkedChannel === tx.channel. reverse=true undoes a
+// transaction's effect (used on edit/delete to back out the old values
+// before re-applying the new ones). No-op if the channel isn't linked to
+// any account, so unlinked channels (e.g. Cash with no Cash account) are
+// left alone rather than erroring.
+function applyAccountBalanceForTransaction(tx, reverse = false) {
+  if (!tx || !tx.channel) return false;
+  const amt = Number(tx.amount);
+  if (!Number.isFinite(amt) || amt <= 0) return false;
+  const acc = accounts.find(a => a.linkedChannel === tx.channel);
+  if (!acc) return false;
+  // Income raises an asset / pays down a liability; expense does the
+  // opposite — flipped again for liability accounts, and again for reverse.
+  let sign = tx.type === 'income' ? 1 : -1;
+  if (acc.type === 'liability') sign = -sign;
+  if (reverse) sign = -sign;
+  acc.balance = Number((Number(acc.balance || 0) + sign * amt).toFixed(2));
+  return true;
+}
+
+function setAccountLinkedChannel(idx, channel) {
+  const acc = accounts[idx];
+  if (!acc) return;
+  const prevLink = acc.linkedChannel || '';
+  const clean = channel || '';
+  if (clean && accounts.some((a, i) => i !== idx && a.linkedChannel === clean)) {
+    showToast(`"${clean}" is already linked to another account — unlink it there first`);
+    renderNetWorthTab();
+    return;
+  }
+  acc.linkedChannel = clean;
+  if (!saveState()) {
+    acc.linkedChannel = prevLink;
+    renderNetWorthTab();
+    return;
+  }
+  renderNetWorthTab();
+  showToast(clean ? `${acc.name} will now auto-update from ${clean} transactions` : `${acc.name} unlinked from auto-updates`);
+}
+
 function renderNetWorthTab() {
   const totalAssets = accounts.filter(a => a.type === 'asset').reduce((s, a) => s + a.balance, 0);
   const totalLiabilities = accounts.filter(a => a.type === 'liability').reduce((s, a) => s + a.balance, 0);
@@ -310,19 +353,33 @@ function renderNetWorthTab() {
   document.getElementById('nw-net-worth').textContent = formatFJD(netWorth);
 
   const container = document.getElementById('assets-list-container');
-  container.innerHTML = accounts.map((acc, idx) => `
-    <div class="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
-      <div>
-        <div class="text-xs font-bold text-slate-800">${escapeHtmlText(acc.name)}</div>
-        <div class="text-[11px] ${acc.type === 'asset' ? 'text-emerald-600' : 'text-rose-600'} font-medium uppercase">${acc.type}</div>
+  container.innerHTML = accounts.map((acc, idx) => {
+    const linked = acc.linkedChannel || '';
+    const channelOptions = ['', ...CHANNELS].map(ch =>
+      `<option value="${escapeHtmlText(ch)}" ${linked === ch ? 'selected' : ''}>${ch ? escapeHtmlText(ch) : 'Not linked'}</option>`
+    ).join('');
+    return `
+    <div class="p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-bold text-slate-800">${escapeHtmlText(acc.name)}</div>
+          <div class="text-[11px] ${acc.type === 'asset' ? 'text-emerald-600' : 'text-rose-600'} font-medium uppercase">${acc.type}</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold text-slate-900 sensitive-val mr-1">${formatFJD(acc.balance)}</span>
+          <button onclick="updateAccountBalance(${idx})" class="text-xs px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">Update</button>
+          <button type="button" onclick="deleteAccount(${idx})" aria-label="Delete account ${escapeHtmlText(acc.name)}" class="text-xs px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold transition" title="Delete Account">Delete</button>
+        </div>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="text-sm font-bold text-slate-900 sensitive-val mr-1">${formatFJD(acc.balance)}</span>
-        <button onclick="updateAccountBalance(${idx})" class="text-xs px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">Update</button>
-        <button type="button" onclick="deleteAccount(${idx})" aria-label="Delete account ${escapeHtmlText(acc.name)}" class="text-xs px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold transition" title="Delete Account">Delete</button>
+      <div class="flex items-center gap-2 pt-2 border-t border-slate-100 text-[11px]">
+        <span class="text-slate-500 shrink-0">Auto-update from:</span>
+        <select onchange="setAccountLinkedChannel(${idx}, this.value)" class="text-[11px] px-2 py-1 border border-slate-200 rounded-lg bg-white text-slate-700">
+          ${channelOptions}
+        </select>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function updateAccountBalance(idx) {

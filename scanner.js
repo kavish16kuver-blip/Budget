@@ -1606,6 +1606,7 @@ function importAllScannedItems() {
   const defaultChannel = document.getElementById('scannedChannel').value || 'M-PAiSA';
   const prevTransactions = [...transactions];
   const prevRules = [...categoryRules];
+  const prevAccounts = accounts.map(a => ({ ...a }));
   const importedFingerprints = getImportedScanFingerprints();
   let importedCount = 0;
   let forcedCount = 0;
@@ -1651,7 +1652,7 @@ function importAllScannedItems() {
       }
     }
 
-    transactions.unshift({
+    const newTx = {
       id: generateUniqueId('tx'),
       date: dateStr,
       desc: finalDesc,
@@ -1660,7 +1661,9 @@ function importAllScannedItems() {
       amount: amtNum,
       type: item.type || 'expense',
       updatedAt: new Date().toISOString()
-    });
+    };
+    transactions.unshift(newTx);
+    applyAccountBalanceForTransaction(newTx);
     importedFingerprints.add(buildScanItemFingerprint(item));
     importedCount++;
   });
@@ -1668,6 +1671,7 @@ function importAllScannedItems() {
   if (!saveState()) {
     transactions = prevTransactions;
     categoryRules = prevRules;
+    accounts = prevAccounts;
     renderAll();
     return;
   }

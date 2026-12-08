@@ -94,8 +94,8 @@ function buildDefaultSampleTransactions() {
 
 const SAMPLE_TRANSACTIONS = buildDefaultSampleTransactions();
 const DEFAULT_ACCOUNTS = [
-  { id: 1, name: 'BSP Main & Savings Account', type: 'asset', balance: 4850.00 },
-  { id: 2, name: 'M-PAiSA Wallet', type: 'asset', balance: 340.50 },
+  { id: 1, name: 'BSP Main & Savings Account', type: 'asset', balance: 4850.00, linkedChannel: 'BSP Card' },
+  { id: 2, name: 'M-PAiSA Wallet', type: 'asset', balance: 340.50, linkedChannel: 'M-PAiSA' },
   { id: 3, name: 'Unit Trust of Fiji (UTOF)', type: 'asset', balance: 6200.00 },
   { id: 4, name: 'IBKR / SPX Equities', type: 'asset', balance: 2150.00 },
   { id: 5, name: 'Personal / Vehicle Loan', type: 'liability', balance: 3200.00 }
@@ -411,7 +411,8 @@ function handleRestoreBackupFile(event) {
           id: a.id || generateUniqueId('acc'),
           name: String(a.name || 'Account'),
           type: a.type === 'liability' ? 'liability' : 'asset',
-          balance: Number(a.balance) || 0
+          balance: Number(a.balance) || 0,
+          linkedChannel: typeof a.linkedChannel === 'string' ? a.linkedChannel : ''
         }));
       }
 

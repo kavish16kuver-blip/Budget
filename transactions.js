@@ -39,8 +39,9 @@ function saveInlineEdit(id) {
   }
 
   const prevTx = { ...transactions[txIndex] };
+  const prevAccounts = accounts.map(a => ({ ...a }));
   deletedTransactions = deletedTransactions.filter(d => d && String(d.id) !== String(id));
-  transactions[txIndex] = {
+  const updatedTx = {
     ...transactions[txIndex],
     date: dateVal,
     desc: descVal,
@@ -49,9 +50,16 @@ function saveInlineEdit(id) {
     amount: Number(amtVal.toFixed(2)),
     updatedAt: new Date().toISOString()
   };
+  // Back out the old amount/channel's effect, then apply the new one —
+  // handles a changed amount AND a changed channel (e.g. M-PAiSA -> BSP
+  // Card) in one pass without double-counting either account.
+  applyAccountBalanceForTransaction(prevTx, true);
+  applyAccountBalanceForTransaction(updatedTx);
+  transactions[txIndex] = updatedTx;
 
   if (!saveState()) {
     transactions[txIndex] = prevTx;
+    accounts = prevAccounts;
     renderTransactionsTable();
     return;
   }
@@ -167,15 +175,18 @@ function recordTransactionTombstone(tx, deletedAtIso = new Date().toISOString())
 function deleteTransaction(id) {
   const prevTransactions = [...transactions];
   const prevDeleted = deletedTransactions.map(d => ({ ...d }));
+  const prevAccounts = accounts.map(a => ({ ...a }));
   const targetTx = transactions.find(t => String(t.id) === String(id));
   const nextTransactions = transactions.filter(t => String(t.id) !== String(id));
   if (targetTx) {
     recordTransactionTombstone(targetTx, new Date().toISOString());
+    applyAccountBalanceForTransaction(targetTx, true);
   }
   transactions = nextTransactions;
   if (!saveState()) {
     transactions = prevTransactions;
     deletedTransactions = prevDeleted;
+    accounts = prevAccounts;
     renderTransactionsTable();
     return;
   }
@@ -276,7 +287,8 @@ async function suggestManualTxCategory() {
 function handleManualTxSubmit(e) {
   e.preventDefault();
   const prevTransactions = [...transactions];
-  transactions.unshift({
+  const prevAccounts = accounts.map(a => ({ ...a }));
+  const newTx = {
     id: generateUniqueId('tx'),
     date: document.getElementById('txDate').value,
     desc: document.getElementById('txDesc').value,
@@ -285,10 +297,12 @@ function handleManualTxSubmit(e) {
     amount: parseFloat(document.getElementById('txAmount').value),
     type: document.getElementById('txType').value,
     updatedAt: new Date().toISOString()
-  });
+  };
+  transactions.unshift(newTx);
+  applyAccountBalanceForTransaction(newTx);
   if (!saveState()) {
     transactions = prevTransactions;
-    deletedTransactions = prevDeleted;
+    accounts = prevAccounts;
     renderAll();
     return;
   }
@@ -356,11 +370,13 @@ function confirmSplitTransaction() {
   }
   const prevTransactions = [...transactions];
   const prevDeleted = deletedTransactions.map(d => ({ ...d }));
+  const prevAccounts = accounts.map(a => ({ ...a }));
   recordTransactionTombstone(orig, new Date().toISOString());
+  applyAccountBalanceForTransaction(orig, true);
   transactions = transactions.filter(t => String(t.id) !== String(splittingTxId));
   draftSplitLines.forEach((l, i) => {
     if (l.amount > 0) {
-      transactions.unshift({
+      const splitTx = {
         id: generateUniqueId('tx'),
         date: orig.date,
         desc: l.desc,
@@ -369,11 +385,15 @@ function confirmSplitTransaction() {
         amount: Number(l.amount),
         type: orig.type,
         updatedAt: new Date().toISOString()
-      });
+      };
+      transactions.unshift(splitTx);
+      applyAccountBalanceForTransaction(splitTx);
     }
   });
   if (!saveState()) {
     transactions = prevTransactions;
+    deletedTransactions = prevDeleted;
+    accounts = prevAccounts;
     renderAll();
     return;
   }
