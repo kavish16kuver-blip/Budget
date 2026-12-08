@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vitiledger-shell-v7';
+const CACHE_NAME = 'vitiledger-shell-v8';
 const APP_SHELL = [
   './',
   './index.html',
@@ -11,7 +11,7 @@ const APP_SHELL = [
   './analytics.js',
   './transactions.js',
   './scanner.js',
-  './supabase.js',
+  './turso-sync.js',
   './app.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -59,10 +59,9 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Never cache Turso, Supabase, or Gemini API network requests
+  // Never cache Turso or Gemini API network requests
   if (
     url.hostname.includes('turso.io') ||
-    url.hostname.includes('supabase.co') ||
     url.hostname.includes('googleapis.com')
   ) {
     return;
