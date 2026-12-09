@@ -5,6 +5,23 @@
 // visible to storage.js / app.js / supabase.js, which call it as
 // window.VitiCrypto.<method>(...). Must load before those files.
 
+// Shared, crash-proof wrapper around lucide.createIcons(). Every render
+// function across the app calls this instead of lucide.createIcons()
+// directly, so that if the Lucide script ever fails to load (CDN outage,
+// a blocked host, a bad integrity hash, an offline first-load, etc.) icons
+// just don't render — nothing throws, and nothing downstream (like the
+// vault boot check) gets skipped because of it. Defined here, first, so
+// every later script can rely on it existing.
+window.safeLucideRefresh = function () {
+  try {
+    if (typeof lucide !== 'undefined' && lucide.createIcons) {
+      lucide.createIcons();
+    }
+  } catch (e) {
+    console.warn('Lucide icon refresh failed:', e);
+  }
+};
+
 (function () {
   const PBKDF2_ITERATIONS = 600000; // OWASP-recommended minimum for PBKDF2-HMAC-SHA256
   const SALT_BYTES = 16;

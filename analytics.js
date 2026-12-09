@@ -24,7 +24,7 @@ function renderAll() {
 renderNetWorthTab();
   renderRulesTab();
   calcDebtPayoff();
-  lucide.createIcons();
+  safeLucideRefresh();
 }
 
 function renderDashboardKPIs() {

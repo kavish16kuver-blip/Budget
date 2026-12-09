@@ -28,7 +28,7 @@ function updateVaultBadgeUI() {
     icon.className = 'w-3.5 h-3.5 text-slate-500';
     label.textContent = 'Vault: Off';
   }
-  if (window.lucide) lucide.createIcons();
+  safeLucideRefresh();
 }
 
 let isUnlockingVault = false;
@@ -77,7 +77,7 @@ function openVaultModal(forceLockScreen = false) {
 
   refreshBiometricUI();
   modal.classList.remove('hidden');
-  if (window.lucide) lucide.createIcons();
+  safeLucideRefresh();
   if (typeof activateModalFocusTrap === 'function') activateModalFocusTrap('vaultModal');
   setTimeout(() => input?.focus(), 40);
 }
@@ -258,7 +258,7 @@ async function refreshBiometricUI() {
     }
     if (!showToggle || enrolled) enrollBox?.classList.add('hidden');
   }
-  if (window.lucide) lucide.createIcons();
+  safeLucideRefresh();
 }
 
 async function handleBiometricUnlockClick() {
@@ -352,7 +352,7 @@ async function initVaultOnBoot() {
 
 // --- INITIALIZATION ---
 window.addEventListener('DOMContentLoaded', async () => {
-  lucide.createIcons();
+  safeLucideRefresh();
   populateCategoryDropdowns();
   populateMonthFilterDropdown();
   document.getElementById('txDate').value = getTodayISO();

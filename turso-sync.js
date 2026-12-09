@@ -1,5 +1,7 @@
 // ==========================================
 // turso-sync.js — Turso Cloud SQLite synchronisation engine
+// (renamed from supabase.js — this file never used Supabase; it only
+// ever talked to Turso, the name was just a leftover from an earlier build)
 // ==========================================
 
 // --- TURSO HTTP SYNC ENGINE (WITH RECENCY, CONFLICT GUARD, SMART MERGE & E2EE VAULT) ---
@@ -323,7 +325,7 @@ function openCloudSyncModal() {
   if (profEl) profEl.value = cfg.profileKey;
   updateCloudSyncUI();
   document.getElementById('cloudSyncModal').classList.remove('hidden');
-  lucide.createIcons();
+  safeLucideRefresh();
   activateModalFocusTrap('cloudSyncModal');
 }
 
@@ -471,7 +473,7 @@ function openSyncConflictModal(remotePayload, remoteUpdatedAt, reason) {
   document.getElementById('conflictCloudBadge').textContent = cloudMs > localMs ? 'Newer in Turso' : 'Older / Differs';
 
   document.getElementById('syncConflictModal').classList.remove('hidden');
-  lucide.createIcons();
+  safeLucideRefresh();
   activateModalFocusTrap('syncConflictModal');
 }
 

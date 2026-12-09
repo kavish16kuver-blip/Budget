@@ -12,7 +12,7 @@ let scannerJobToken = 0;
 
 function openScannerModal() {
   document.getElementById('scannerModal').classList.remove('hidden');
-  lucide.createIcons();
+  safeLucideRefresh();
   activateModalFocusTrap('scannerModal');
 }
 function closeScannerModal() {
@@ -293,7 +293,7 @@ async function handleFileUpload(event) {
   statusEl.textContent = uploadedFilesQueue.length > 0
     ? `Loaded ${summaryParts.join(' and ')}. Click "Extract Transactions Now".`
     : 'No readable files were loaded.';
-  lucide.createIcons();
+  safeLucideRefresh();
   event.target.value = '';
 }
 
@@ -1519,7 +1519,7 @@ function renderScannedItems() {
   }
 
   updateImportButtonGate();
-  lucide.createIcons();
+  safeLucideRefresh();
 }
 
 function skipAllOverlappingItems() {

@@ -149,7 +149,7 @@ function renderTransactionsTable() {
       </tr>
     `;
   }).join('');
-  lucide.createIcons();
+  safeLucideRefresh();
 }
 
 function recordTransactionTombstone(tx, deletedAtIso = new Date().toISOString()) {
@@ -279,7 +279,7 @@ async function suggestManualTxCategory() {
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = origHtml;
-      lucide.createIcons();
+      safeLucideRefresh();
     }
   }
 }
@@ -326,7 +326,7 @@ function openSplitModal(id) {
   ];
   renderSplitRows(tx.amount);
   document.getElementById('splitTxModal').classList.remove('hidden');
-  lucide.createIcons();
+  safeLucideRefresh();
   activateModalFocusTrap('splitTxModal');
 }
 
