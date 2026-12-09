@@ -230,6 +230,31 @@ textarea:focus-visible {
 .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #454544; }
 .dark .custom-scrollbar { scrollbar-color: #363636 #121212; }
 
+/* --- Opacity-modified light backgrounds/borders (e.g. bg-slate-50/50,
+   bg-amber-200/80, border-emerald-200/70): Tailwind gives each of these a
+   class name distinct from its plain version (bg-slate-50/50 is a
+   different selector than bg-slate-50), so the exact-class rules above
+   never match them - they were quietly staying light-gray/pastel even
+   with .dark active (this is what was wrong with the Category Budgets
+   tiles). These wildcard rules catch any opacity suffix on the same
+   light shades already remapped above, current or future, without
+   having to list every exact percentage in use. --- */
+.dark [class*="bg-slate-50/"],
+.dark [class*="bg-slate-100/"] { background-color: #0D0D0D; }
+.dark [class*="bg-emerald-50/"],
+.dark [class*="bg-emerald-100/"],
+.dark [class*="bg-emerald-200/"] { background-color: #114D3D; }
+.dark [class*="bg-rose-50/"],
+.dark [class*="bg-rose-100/"] { background-color: #47181E; }
+.dark [class*="bg-amber-50/"],
+.dark [class*="bg-amber-100/"],
+.dark [class*="bg-amber-200/"],
+.dark [class*="bg-amber-300/"] { background-color: #493415; }
+.dark [class*="bg-sky-50/"],
+.dark [class*="bg-sky-100/"] { background-color: #0C4A6E; }
+.dark [class*="border-emerald-200/"],
+.dark [class*="border-emerald-300/"] { border-color: #156F57; }
+
 /* --- Hero cards (Safe Daily Spend, Net Worth, Advisor banner): these
    are always-dark by design, via the Tailwind config's own slate/
    emerald gradient stops rather than this file - so they didn't pick

@@ -254,7 +254,7 @@ function renderBudgetsTab() {
     const bar = pct >= 100 ? 'bg-rose-500' : pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500';
     const safeCatHtml = escapeHtmlText(cat);
     return `
-      <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+      <div class="p-4 rounded-xl border border-slate-200 space-y-2.5">
         <div class="flex items-center justify-between">
           <span class="text-xs font-bold text-slate-800">${safeCatHtml}</span>
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${badge}">${pct}% Used</span>
