@@ -1610,6 +1610,7 @@ function importAllScannedItems() {
   const importedFingerprints = getImportedScanFingerprints();
   let importedCount = 0;
   let forcedCount = 0;
+  let transferCount = 0;
   const skippedRows = [];
 
   scannedItems.forEach((item) => {
@@ -1641,8 +1642,46 @@ function importAllScannedItems() {
       forcedCount++;
     }
 
-    const isInternalTransfer = /\b(m-?paisa\s*(top\s*up|wallet)|bsp\s*to\s*m-?paisa|wallet\s*topup)\b/i.test(finalDesc);
+    const isInternalTransfer = /\b(m-?paisa\s*(top\s*up|wallet)|bsp\s*to\s*m-?paisa|m-?paisa\s*to\s*bsp|wallet\s*topup)\b/i.test(finalDesc);
     const finalCat = isInternalTransfer ? 'Transfers & P2P' : item.category;
+
+    // Beyond just categorizing, try to recognize these as real two-account
+    // transfers (so both BSP and M-PAiSA update, same as a manually-entered
+    // transfer) — but only where the direction is clear enough not to be a
+    // guess. Anything less certain stays a normal single-channel entry,
+    // still correctly categorized, exactly as before this was added.
+    let transferFromChannel = null;
+    let transferToChannel = null;
+    if (isInternalTransfer) {
+      const resolvedChannel = item.channel || defaultChannel;
+      if (/\bbsp\s*to\s*m-?paisa\b/i.test(finalDesc)) {
+        // Text names both sides explicitly — direction is certain either way.
+        transferFromChannel = 'BSP Card';
+        transferToChannel = 'M-PAiSA';
+      } else if (/\bm-?paisa\s*to\s*bsp\b/i.test(finalDesc)) {
+        transferFromChannel = 'M-PAiSA';
+        transferToChannel = 'BSP Card';
+      } else if (item.type === 'expense' && resolvedChannel !== 'M-PAiSA') {
+        // e.g. a BSP statement debit line reading "M-PAiSA Top Up": money
+        // left this channel to fund the wallet. Both sides known for sure.
+        transferFromChannel = resolvedChannel;
+        transferToChannel = 'M-PAiSA';
+      } else if (item.type === 'income' && resolvedChannel === 'M-PAiSA') {
+        // e.g. an M-PAiSA statement credit line reading "Wallet Topup": the
+        // wallet is the receiving side for certain, but the statement
+        // rarely names the funding account — defaults to BSP Card since
+        // that's what M-PAiSA top-ups are funded from for this app. Worth
+        // a quick check in the ledger if that's not actually where it came
+        // from this time.
+        transferFromChannel = 'BSP Card';
+        transferToChannel = 'M-PAiSA';
+      }
+      if (transferFromChannel && transferFromChannel === transferToChannel) {
+        transferFromChannel = null;
+        transferToChannel = null;
+      }
+    }
+    if (transferToChannel) transferCount++;
 
     const words = finalDesc.replace(/[^a-zA-Z\s]/g, '').trim().split(/\s+/).filter(w => w.length > 3);
     if (words.length > 0 && !categoryRules.some(r => finalDesc.toLowerCase().includes(r.keyword.toLowerCase()))) {
@@ -1657,11 +1696,12 @@ function importAllScannedItems() {
       date: dateStr,
       desc: finalDesc,
       category: finalCat,
-      channel: item.channel || defaultChannel,
+      channel: transferFromChannel || item.channel || defaultChannel,
       amount: amtNum,
-      type: item.type || 'expense',
+      type: transferToChannel ? 'transfer' : (item.type || 'expense'),
       updatedAt: new Date().toISOString()
     };
+    if (transferToChannel) newTx.toChannel = transferToChannel;
     transactions.unshift(newTx);
     applyAccountBalanceForTransaction(newTx);
     importedFingerprints.add(buildScanItemFingerprint(item));
@@ -1686,10 +1726,12 @@ function importAllScannedItems() {
       .join('; ');
     const extra = skippedRows.length > 2 ? ` +${skippedRows.length - 2} more` : '';
     const forcedNote = forcedCount > 0 ? ` (${forcedCount} flagged row${forcedCount > 1 ? 's' : ''} force-imported)` : '';
-    showToast(`Imported ${importedCount}${forcedNote}. Skipped ${skippedRows.length}: ${preview}${extra}`);
+    const transferNote = transferCount > 0 ? ` — ${transferCount} as account transfer${transferCount > 1 ? 's' : ''}, check those` : '';
+    showToast(`Imported ${importedCount}${forcedNote}${transferNote}. Skipped ${skippedRows.length}: ${preview}${extra}`);
   } else {
     const forcedNote = forcedCount > 0 ? ` (including ${forcedCount} flagged row${forcedCount > 1 ? 's' : ''})` : '';
-    showToast(`Imported all ${importedCount} item(s)${forcedNote}`);
+    const transferNote = transferCount > 0 ? ` — ${transferCount} recognized as account transfer${transferCount > 1 ? 's' : ''}, worth a quick check` : '';
+    showToast(`Imported all ${importedCount} item(s)${forcedNote}${transferNote}`);
   }
   scannedItems = [];
   scannedReceiptReportedTotal = null;

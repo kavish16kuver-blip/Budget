@@ -379,15 +379,23 @@ function handleRestoreBackupFile(event) {
       }
 
       if (hasTx) {
-        transactions = parsed.transactions.map((t, idx) => ({
-          id: t.id || generateUniqueId('tx'),
-          date: String(t.date || getTodayISO()),
-          desc: String(t.desc || 'Restored Transaction'),
-          category: String(t.category || CATEGORIES[0] || 'Shopping & Apparel'),
-          channel: String(t.channel || 'BSP Card'),
-          amount: Number(t.amount) || 0,
-          type: t.type === 'income' ? 'income' : 'expense'
-        }));
+        transactions = parsed.transactions.map((t, idx) => {
+          const type = (t.type === 'income' || t.type === 'transfer') ? t.type : 'expense';
+          const rec = {
+            id: t.id || generateUniqueId('tx'),
+            date: String(t.date || getTodayISO()),
+            desc: String(t.desc || 'Restored Transaction'),
+            category: String(t.category || CATEGORIES[0] || 'Shopping & Apparel'),
+            channel: String(t.channel || 'BSP Card'),
+            amount: Number(t.amount) || 0,
+            type: type,
+            updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : new Date().toISOString()
+          };
+          if (type === 'transfer' && typeof t.toChannel === 'string' && t.toChannel) {
+            rec.toChannel = t.toChannel;
+          }
+          return rec;
+        });
         transactions.forEach(t => {
           if (t.category && !CATEGORIES.includes(t.category)) {
             CATEGORIES.push(t.category);

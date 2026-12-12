@@ -190,9 +190,9 @@ function renderRecentTransactions() {
       <td class="py-2.5 text-slate-500">${escapeHtmlText(t.date)}</td>
       <td class="py-2.5 font-medium text-slate-800">${escapeHtmlText(t.desc)}</td>
       <td class="py-2.5"><span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-medium">${escapeHtmlText(t.category)}</span></td>
-      <td class="py-2.5 text-slate-500">${escapeHtmlText(t.channel)}</td>
-      <td class="py-2.5 text-right font-semibold sensitive-val ${t.type === 'income' ? 'text-emerald-600' : 'text-slate-900'}">
-        ${t.type === 'income' ? '+' : '-'}${formatFJD(t.amount)}
+      <td class="py-2.5 text-slate-500">${t.type === 'transfer' ? `${escapeHtmlText(t.channel)} → ${escapeHtmlText(t.toChannel || '?')}` : escapeHtmlText(t.channel)}</td>
+      <td class="py-2.5 text-right font-semibold sensitive-val ${t.type === 'income' ? 'text-emerald-600' : t.type === 'transfer' ? 'text-sky-600' : 'text-slate-900'}">
+        ${t.type === 'income' ? '+' : t.type === 'transfer' ? '⇄' : '-'}${formatFJD(t.amount)}
       </td>
     </tr>
   `).join('');
@@ -302,25 +302,45 @@ function editBudgetLimit(cat) {
 // --- NET WORTH, UTOF & DEBT CALCULATOR ---
 
 // Keeps an account's balance in sync with the ledger: called whenever a
-// transaction is added, edited, deleted or split, for whichever ONE account
-// (if any) has linkedChannel === tx.channel. reverse=true undoes a
-// transaction's effect (used on edit/delete to back out the old values
-// before re-applying the new ones). No-op if the channel isn't linked to
-// any account, so unlinked channels (e.g. Cash with no Cash account) are
-// left alone rather than erroring.
+// transaction is added, edited, deleted or split. For an income/expense
+// transaction this moves whichever ONE account (if any) has linkedChannel
+// === tx.channel. For a transfer (tx.type === 'transfer') it moves BOTH
+// the tx.channel account (money leaves it) and the tx.toChannel account
+// (money arrives) from this one transaction — each side only if that
+// channel is actually linked to an account, so a transfer where only one
+// side has a linked account still updates that one side rather than
+// doing nothing. reverse=true undoes a transaction's effect (used on
+// edit/delete to back out the old values before re-applying the new
+// ones). No-op (returns false) if neither side resolves to a linked
+// account, so unlinked channels are left alone rather than erroring.
 function applyAccountBalanceForTransaction(tx, reverse = false) {
-  if (!tx || !tx.channel) return false;
+  if (!tx) return false;
   const amt = Number(tx.amount);
   if (!Number.isFinite(amt) || amt <= 0) return false;
-  const acc = accounts.find(a => a.linkedChannel === tx.channel);
-  if (!acc) return false;
-  // Income raises an asset / pays down a liability; expense does the
-  // opposite — flipped again for liability accounts, and again for reverse.
-  let sign = tx.type === 'income' ? 1 : -1;
-  if (acc.type === 'liability') sign = -sign;
-  if (reverse) sign = -sign;
-  acc.balance = Number((Number(acc.balance || 0) + sign * amt).toFixed(2));
-  return true;
+
+  // Moves one account by amt in the given direction (+1 raises an asset /
+  // pays down a liability, -1 does the opposite), flipped for reverse.
+  function moveOne(channel, direction) {
+    if (!channel) return false;
+    const acc = accounts.find(a => a.linkedChannel === channel);
+    if (!acc) return false;
+    let sign = direction;
+    if (acc.type === 'liability') sign = -sign;
+    if (reverse) sign = -sign;
+    acc.balance = Number((Number(acc.balance || 0) + sign * amt).toFixed(2));
+    return true;
+  }
+
+  if (tx.type === 'transfer') {
+    // Same transaction, two sides: the "from" channel behaves like an
+    // expense (money leaves), the "to" channel like income (money
+    // arrives) — applied independently, so either side alone still works.
+    const fromMoved = moveOne(tx.channel, -1);
+    const toMoved = moveOne(tx.toChannel, 1);
+    return fromMoved || toMoved;
+  }
+
+  return moveOne(tx.channel, tx.type === 'income' ? 1 : -1);
 }
 
 function setAccountLinkedChannel(idx, channel) {

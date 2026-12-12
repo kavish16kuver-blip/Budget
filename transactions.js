@@ -24,6 +24,10 @@ function saveInlineEdit(id) {
   const catVal = document.getElementById(`edit-cat-${encodeURIComponent(String(id))}`)?.value;
   const chanVal = document.getElementById(`edit-chan-${encodeURIComponent(String(id))}`)?.value;
   const amtVal = parseFloat(document.getElementById(`edit-amt-${encodeURIComponent(String(id))}`)?.value);
+  const isTransfer = transactions[txIndex].type === 'transfer';
+  const toChanVal = isTransfer
+    ? (document.getElementById(`edit-tochan-${encodeURIComponent(String(id))}`)?.value || transactions[txIndex].toChannel)
+    : undefined;
 
   if (!dateVal) {
     showToast('Please enter a valid date');
@@ -35,6 +39,10 @@ function saveInlineEdit(id) {
   }
   if (isNaN(amtVal) || amtVal <= 0) {
     showToast('Amount must be greater than 0');
+    return;
+  }
+  if (isTransfer && toChanVal === (chanVal || transactions[txIndex].channel)) {
+    showToast('A transfer needs two different accounts');
     return;
   }
 
@@ -50,9 +58,11 @@ function saveInlineEdit(id) {
     amount: Number(amtVal.toFixed(2)),
     updatedAt: new Date().toISOString()
   };
+  if (isTransfer) updatedTx.toChannel = toChanVal;
   // Back out the old amount/channel's effect, then apply the new one —
   // handles a changed amount AND a changed channel (e.g. M-PAiSA -> BSP
-  // Card) in one pass without double-counting either account.
+  // Card) in one pass without double-counting either account. For a
+  // transfer this reverses/reapplies BOTH linked accounts at once.
   applyAccountBalanceForTransaction(prevTx, true);
   applyAccountBalanceForTransaction(updatedTx);
   transactions[txIndex] = updatedTx;
@@ -106,10 +116,14 @@ function renderTransactionsTable() {
               ${CATEGORIES.map(c => `<option value="${escapeHtmlText(c)}" ${c === t.category ? 'selected' : ''}>${escapeHtmlText(c)}</option>`).join('')}
             </select>
           </td>
-          <td class="px-3 py-2.5">
-            <select id="edit-chan-${encodeURIComponent(String(t.id))}" class="px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <td class="px-3 py-2.5 space-y-1">
+            <select id="edit-chan-${encodeURIComponent(String(t.id))}" class="w-full px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
               ${channelOptions.map(ch => `<option value="${escapeHtmlText(ch)}" ${ch === t.channel ? 'selected' : ''}>${escapeHtmlText(ch)}</option>`).join('')}
             </select>
+            ${t.type === 'transfer' ? `
+            <select id="edit-tochan-${encodeURIComponent(String(t.id))}" class="w-full px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              ${(CHANNELS.includes(t.toChannel) ? CHANNELS : [t.toChannel, ...CHANNELS].filter(Boolean)).map(ch => `<option value="${escapeHtmlText(ch)}" ${ch === t.toChannel ? 'selected' : ''}>→ ${escapeHtmlText(ch)}</option>`).join('')}
+            </select>` : ''}
           </td>
           <td class="px-3 py-2.5 text-right whitespace-nowrap">
             <input id="edit-amt-${encodeURIComponent(String(t.id))}" type="number" step="0.01" min="0.01" value="${Number(t.amount).toFixed(2)}" class="w-24 px-2 py-1 text-xs border border-emerald-300 rounded-lg bg-white text-right font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
@@ -131,9 +145,9 @@ function renderTransactionsTable() {
         <td class="px-4 py-3 text-slate-500 whitespace-nowrap">${escapeHtmlText(t.date)}</td>
         <td class="px-4 py-3 font-medium text-slate-900">${escapeHtmlText(t.desc)}</td>
         <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px]">${escapeHtmlText(t.category)}</span></td>
-        <td class="px-4 py-3 text-slate-600">${escapeHtmlText(t.channel)}</td>
-        <td class="px-4 py-3 text-right font-bold sensitive-val ${t.type === 'income' ? 'text-emerald-600' : 'text-slate-900'}">
-          ${t.type === 'income' ? '+' : '-'}${formatFJD(t.amount)}
+        <td class="px-4 py-3 text-slate-600">${t.type === 'transfer' ? `${escapeHtmlText(t.channel)} → ${escapeHtmlText(t.toChannel || '?')}` : escapeHtmlText(t.channel)}</td>
+        <td class="px-4 py-3 text-right font-bold sensitive-val ${t.type === 'income' ? 'text-emerald-600' : t.type === 'transfer' ? 'text-sky-600' : 'text-slate-900'}">
+          ${t.type === 'income' ? '+' : t.type === 'transfer' ? '⇄' : '-'}${formatFJD(t.amount)}
         </td>
         <td class="px-4 py-3 text-center whitespace-nowrap space-x-2">
           <button type="button" onclick="startInlineEdit(${escapeHtmlText(JSON.stringify(String(t.id)))})" aria-label="Edit transaction ${escapeHtmlText(t.desc)}" class="text-slate-400 hover:text-sky-600 transition" title="Edit Inline">
@@ -213,13 +227,21 @@ function setTxType(type) {
   document.getElementById('txType').value = type;
   const expBtn = document.getElementById('typeExpenseBtn');
   const incBtn = document.getElementById('typeIncomeBtn');
-  if (type === 'expense') {
-    expBtn.className = 'py-1.5 rounded-md font-semibold bg-white text-rose-600 shadow-sm';
-    incBtn.className = 'py-1.5 rounded-md font-semibold text-slate-600';
-  } else {
-    incBtn.className = 'py-1.5 rounded-md font-semibold bg-white text-emerald-600 shadow-sm';
-    expBtn.className = 'py-1.5 rounded-md font-semibold text-slate-600';
-  }
+  const xferBtn = document.getElementById('typeTransferBtn');
+  const inactive = 'py-1.5 rounded-md font-semibold text-slate-600';
+  expBtn.className = type === 'expense' ? 'py-1.5 rounded-md font-semibold bg-white text-rose-600 shadow-sm' : inactive;
+  incBtn.className = type === 'income' ? 'py-1.5 rounded-md font-semibold bg-white text-emerald-600 shadow-sm' : inactive;
+  if (xferBtn) xferBtn.className = type === 'transfer' ? 'py-1.5 rounded-md font-semibold bg-white text-sky-600 shadow-sm' : inactive;
+
+  // A transfer moves money between two of your own accounts, so it gets a
+  // "to account" picker instead of a spending category.
+  const isTransfer = type === 'transfer';
+  const categoryField = document.getElementById('txCategoryField');
+  const toChannelField = document.getElementById('txToChannelField');
+  const channelLabel = document.getElementById('txChannelLabel');
+  if (categoryField) categoryField.classList.toggle('hidden', isTransfer);
+  if (toChannelField) toChannelField.classList.toggle('hidden', !isTransfer);
+  if (channelLabel) channelLabel.textContent = isTransfer ? 'From Account' : 'Payment Channel';
 }
 async function suggestManualTxCategory() {
   const desc = (document.getElementById('txDesc')?.value || '').trim();
@@ -286,18 +308,26 @@ async function suggestManualTxCategory() {
 
 function handleManualTxSubmit(e) {
   e.preventDefault();
+  const type = document.getElementById('txType').value;
+  const channel = document.getElementById('txChannel').value;
+  const toChannel = document.getElementById('txToChannel')?.value;
+  if (type === 'transfer' && toChannel === channel) {
+    showToast('Pick two different accounts to transfer between');
+    return;
+  }
   const prevTransactions = [...transactions];
   const prevAccounts = accounts.map(a => ({ ...a }));
   const newTx = {
     id: generateUniqueId('tx'),
     date: document.getElementById('txDate').value,
     desc: document.getElementById('txDesc').value,
-    category: document.getElementById('txCategory').value,
-    channel: document.getElementById('txChannel').value,
+    category: type === 'transfer' ? 'Transfers & P2P' : document.getElementById('txCategory').value,
+    channel: channel,
     amount: parseFloat(document.getElementById('txAmount').value),
-    type: document.getElementById('txType').value,
+    type: type,
     updatedAt: new Date().toISOString()
   };
+  if (type === 'transfer') newTx.toChannel = toChannel;
   transactions.unshift(newTx);
   applyAccountBalanceForTransaction(newTx);
   if (!saveState()) {
@@ -310,7 +340,8 @@ function handleManualTxSubmit(e) {
   closeAddTxModal();
   e.target.reset();
   document.getElementById('txDate').value = getTodayISO();
-  showToast('Transaction added to ledger');
+  setTxType('expense');
+  showToast(type === 'transfer' ? 'Transfer recorded — both accounts updated' : 'Transaction added to ledger');
 }
 
 
@@ -386,6 +417,7 @@ function confirmSplitTransaction() {
         type: orig.type,
         updatedAt: new Date().toISOString()
       };
+      if (orig.type === 'transfer') splitTx.toChannel = orig.toChannel;
       transactions.unshift(splitTx);
       applyAccountBalanceForTransaction(splitTx);
     }

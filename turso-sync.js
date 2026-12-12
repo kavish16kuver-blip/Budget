@@ -184,7 +184,14 @@ function computePayloadFingerprint(p) {
 function summarizeStateStats(p) {
   const txs = Array.isArray(p?.transactions) ? p.transactions : [];
   const accs = Array.isArray(p?.accounts) ? p.accounts : [];
-  const net = txs.reduce((sum, t) => sum + (t.type === 'income' ? Number(t.amount || 0) : -Number(t.amount || 0)), 0);
+  // Transfers move money between your own accounts rather than earning or
+  // spending it, so (like everywhere else in the app) they don't count
+  // toward this net figure — only income/expense do.
+  const net = txs.reduce((sum, t) => {
+    if (t.type === 'income') return sum + Number(t.amount || 0);
+    if (t.type === 'expense') return sum - Number(t.amount || 0);
+    return sum;
+  }, 0);
   return `${txs.length} txns • ${accs.length} accounts • Net ${formatFJD(net)}`;
 }
 
@@ -537,7 +544,10 @@ async function resolveConflictMerge() {
 }
 
 function reconcileSameIdTransactions(localTx, remoteTx, localFallbackMs, remoteFallbackMs) {
-  const fields = ['date', 'desc', 'category', 'channel', 'amount', 'type'];
+  // toChannel only exists on transfers; ?? '' below makes it compare as
+  // equal-and-unchanged on every other transaction, so adding it here is
+  // safe for income/expense rows too.
+  const fields = ['date', 'desc', 'category', 'channel', 'toChannel', 'amount', 'type'];
   const diffFields = fields.filter(f => {
     if (f === 'amount') return Math.abs(Number(localTx.amount || 0) - Number(remoteTx.amount || 0)) >= 0.001;
     return String(localTx[f] ?? '') !== String(remoteTx[f] ?? '');
