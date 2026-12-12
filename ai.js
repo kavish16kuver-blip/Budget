@@ -272,9 +272,9 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
 }
 
 const GEMINI_FALLBACK_MODELS = [
-  'gemini-3.8-flash-lite',
-  'gemini-3.8-flash',
   'gemini-3.5-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
   'gemini-3.1-flash-lite'
 ];
 
@@ -385,7 +385,7 @@ async function runFinancialAudit() {
   if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
   if (statusText) {
     statusText.textContent = apiKey
-      ? 'Sending aggregated FJD ledger totals to Gemini 3.8 Flash-Lite...'
+      ? 'Sending aggregated FJD ledger totals to Gemini 3.5 Flash-Lite...'
       : 'Running local data-driven audit (add a Gemini API key above for AI coaching)...';
   }
   if (statusMeta) statusMeta.textContent = `Started at ${timeStr}`;
@@ -487,7 +487,7 @@ ${JSON.stringify(payloadItems)}`;
   const { data } = await callGeminiWithFallback({
     apiKey,
     timeoutMs: 20000,
-    models: ['gemini-3.8-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+    models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'],
     body: {
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {

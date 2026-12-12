@@ -24,7 +24,7 @@ function updateAdvisorEngineBadge() {
   if (!badge) return;
   const key = getStoredGeminiKey();
   if (key) {
-    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini 3.8 Flash-Lite Connected';
+    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini 3.5 Flash-Lite Connected';
     badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold';
   } else {
     badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Local Diagnostics (No API Key)';
@@ -968,7 +968,7 @@ async function processUploadedFile() {
       // 1. Try Gemini AI first when key is configured
       if (apiKey) {
         try {
-          status.textContent = `${fileTag}Extracting with Gemini 3.8 Flash-Lite...`;
+          status.textContent = `${fileTag}Extracting with Gemini 3.5 Flash-Lite...`;
           const payload = entry.kind === 'pdf' ? entry.pdfText : entry.base64;
           if (payload && payload.trim()) {
             const parsed = await extractItemsWithGemini(apiKey, entry.kind, payload, msg => {
