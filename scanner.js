@@ -115,14 +115,20 @@ async function extractSinglePdfFile(file, fileIndex, totalFiles, jobToken = scan
     });
   }
 
-  // Multi-page scanned/image-only PDF OCR fallback across ALL pages (never page-1-only)
-  if (!fullText.trim() && window.Tesseract) {
-    let ocrPagesText = [];
+  // Scanned/image-only PDF: no selectable text layer. Render every page to
+  // an image now (cheap — no OCR yet) and let processUploadedFile() decide
+  // at extraction time whether to send them straight to Gemini's vision or,
+  // only if no key is available there, run Tesseract on them as a last
+  // resort. Deciding later (not here) means a key added after upload still
+  // gets used, and scanned pages that Gemini will read anyway never pay the
+  // OCR cost at all.
+  let pageImages = [];
+  if (!fullText.trim()) {
+    const prefix = totalFiles > 1 ? `[File ${fileIndex + 1}/${totalFiles}] ` : '';
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-      const prefix = totalFiles > 1 ? `[File ${fileIndex + 1}/${totalFiles}] ` : '';
       if (jobToken !== scannerJobToken) { cancelledEarly = true; break; }
-      pageCountEl.textContent = `${prefix}Scanned PDF — OCR page ${pageNum} of ${pdf.numPages}...`;
-      statusEl.textContent = `${prefix}Running offline Tesseract OCR on page ${pageNum} of ${pdf.numPages}...`;
+      pageCountEl.textContent = `${prefix}Scanned PDF — rendering page ${pageNum} of ${pdf.numPages}...`;
+      statusEl.textContent = `${prefix}Rendering page ${pageNum} of ${pdf.numPages}...`;
       const page = await pdf.getPage(pageNum);
       const viewport = page.getViewport({ scale: 1.6 });
       const canvas = document.createElement('canvas');
@@ -130,23 +136,11 @@ async function extractSinglePdfFile(file, fileIndex, totalFiles, jobToken = scan
       canvas.height = viewport.height;
       const ctx = canvas.getContext('2d');
       await page.render({ canvasContext: ctx, viewport }).promise;
-      const ocrRes = await Tesseract.recognize(canvas.toDataURL('image/png'), 'eng', {
-        logger: m => {
-          if (jobToken !== scannerJobToken) return;
-          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-            pageCountEl.textContent = `${prefix}OCR page ${pageNum}/${pdf.numPages} — ${Math.round(m.progress * 100)}%`;
-          }
-        }
-      });
-      const pageText = (ocrRes?.data?.text || '').trim();
-      if (pageText) {
-        ocrPagesText.push(`--- Page ${pageNum} ---\n${pageText}`);
-      }
+      pageImages.push(canvas.toDataURL('image/png'));
       // Release canvas memory promptly between pages
       canvas.width = 0;
       canvas.height = 0;
     }
-    fullText = ocrPagesText.join('\n\n');
   }
 
   const hint = detectStatementChannelHint(file.name, fullText);
@@ -155,6 +149,7 @@ async function extractSinglePdfFile(file, fileIndex, totalFiles, jobToken = scan
     kind: 'pdf',
     cancelled: cancelledEarly,
     pdfText: fullText,
+    pageImages,
     pageCount: pdf.numPages,
     channelHint: hint.channel,
     merchantHint: hint.merchant
@@ -233,7 +228,7 @@ async function handleFileUpload(event) {
         if (pdfEntry.cancelled || jobToken !== scannerJobToken) return;
         uploadedFilesQueue.push(pdfEntry);
         totalPdfPages += pdfEntry.pageCount || 1;
-        combinedRawLog.push(`=== ${f.name} (${pdfEntry.pageCount} pages) ===\n${(pdfEntry.pdfText || '').trim() || '[No selectable or OCR text found]'}`);
+        combinedRawLog.push(`=== ${f.name} (${pdfEntry.pageCount} pages) ===\n${(pdfEntry.pdfText || '').trim() || (pdfEntry.pageImages?.length ? `[No selectable text layer — ${pdfEntry.pageImages.length} page image(s) queued for Gemini vision / OCR on Extract]` : '[No selectable text found]')}`);
       } catch (err) {
         console.error('Error reading PDF:', f.name, err);
         combinedRawLog.push(`=== ${f.name} ===\n[Error reading PDF: may be password-protected]`);
@@ -879,11 +874,61 @@ function splitStatementTextIntoChunks(fullText, maxChunkChars = 24000) {
 }
 
 async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback) {
-  const allowedCatsStr = CATEGORIES.join(', ');
   const specificRules = getSortedRulesBySpecificity();
   const rulesHint = specificRules.length > 0
     ? `Apply these user keyword rules first when matched (most specific/longest keyword wins): ${specificRules.map(r => `"${r.keyword}" -> ${r.category}`).join('; ')}. For anything else, infer the best category from the allowed list.`
     : '';
+
+  // The shape below is enforced server-side via generationConfig.responseSchema
+  // on every call (not just described in the prompt text), so Gemini cannot
+  // return a category outside CATEGORIES or a differently-shaped object —
+  // the prompts only need to say what to extract, not spell out the JSON.
+  const statementSchema = {
+    type: 'OBJECT',
+    properties: {
+      source: { type: 'STRING' },
+      channel: { type: 'STRING', enum: ['M-PAiSA', 'BSP Card', 'ANZ', 'Westpac', 'Cash'] },
+      items: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            date: { type: 'STRING' },
+            desc: { type: 'STRING' },
+            category: { type: 'STRING', enum: CATEGORIES },
+            type: { type: 'STRING', enum: ['expense', 'income'] },
+            amount: { type: 'NUMBER' }
+          },
+          required: ['date', 'desc', 'category', 'type', 'amount']
+        }
+      }
+    },
+    required: ['items']
+  };
+  const receiptSchema = {
+    type: 'OBJECT',
+    properties: {
+      source: { type: 'STRING' },
+      channel: { type: 'STRING', enum: ['M-PAiSA', 'BSP Card', 'Cash'] },
+      receiptTotal: { type: 'NUMBER', nullable: true },
+      items: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            date: { type: 'STRING' },
+            desc: { type: 'STRING' },
+            category: { type: 'STRING', enum: CATEGORIES },
+            type: { type: 'STRING', enum: ['expense', 'income'] },
+            amount: { type: 'NUMBER' },
+            confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] }
+          },
+          required: ['date', 'desc', 'category', 'type', 'amount']
+        }
+      }
+    },
+    required: ['items']
+  };
 
   if (mode === 'pdf') {
     const chunks = splitStatementTextIntoChunks(payloadPart, 14000);
@@ -895,7 +940,7 @@ async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback)
       if (chunks.length > 1 && statusCallback) {
         statusCallback(`Gemini AI parsing statement chunk ${cIdx + 1} of ${chunks.length} (${payloadPart.length.toLocaleString()} chars total)...`);
       }
-      const prompt = `Extract ALL financial transactions from this Fiji M-PAiSA, BSP, ANZ, or Westpac bank statement text${chunks.length > 1 ? ` (part ${cIdx + 1} of ${chunks.length})` : ''}. Do not skip any rows. ${rulesHint} Return ONLY valid JSON with this exact schema: {"source": "Bank or Wallet Name", "channel": "M-PAiSA or BSP Card or ANZ or Westpac or Cash", "items": [{"date": "YYYY-MM-DD", "desc": "Merchant or transaction description", "category": "One of: ${allowedCatsStr}", "type": "expense or income", "amount": 12.50}]}`;
+      const prompt = `Extract ALL financial transactions from this Fiji M-PAiSA, BSP, ANZ, or Westpac bank statement text${chunks.length > 1 ? ` (part ${cIdx + 1} of ${chunks.length})` : ''}. Do not skip any rows. ${rulesHint}`;
 
       const { data } = await callGeminiWithFallback({
         apiKey,
@@ -905,7 +950,7 @@ async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback)
           : null,
         body: {
           contents: [{ parts: [{ text: prompt }, { text: 'STATEMENT TEXT:\n' + chunks[cIdx] }] }],
-          generationConfig: { responseMimeType: 'application/json' }
+          generationConfig: { responseMimeType: 'application/json', responseSchema: statementSchema }
         }
       });
 
@@ -917,8 +962,34 @@ async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback)
       }
     }
     return { source: mergedSource, channel: mergedChannel, items: allItems };
+  } else if (mode === 'pdf-scan') {
+    // Scanned/photographed PDF with no selectable text layer: hand the
+    // rendered page images straight to Gemini's vision in one request,
+    // instead of OCR'ing them to flat text first and making Gemini re-read
+    // a transcript of its own prior guesswork — one lossy step instead of
+    // two, with table/column layout preserved the way a native PDF would be.
+    const pageImages = payloadPart;
+    const prompt = `Extract ALL financial transactions from this scanned Fiji M-PAiSA, BSP, ANZ, or Westpac bank statement (${pageImages.length} page image${pageImages.length > 1 ? 's' : ''} attached, in page order). Do not skip any rows. ${rulesHint}`;
+    const imageParts = pageImages.map(dataUrl => ({
+      inline_data: {
+        mime_type: dataUrl.split(';')[0].split(':')[1],
+        data: dataUrl.split(',')[1]
+      }
+    }));
+
+    const { data } = await callGeminiWithFallback({
+      apiKey,
+      timeoutMs: 60000,
+      onStatus: statusCallback,
+      body: {
+        contents: [{ parts: [{ text: prompt }, ...imageParts] }],
+        generationConfig: { responseMimeType: 'application/json', responseSchema: statementSchema }
+      }
+    });
+
+    return JSON.parse(data.candidates[0].content.parts[0].text);
   } else {
-    const prompt = `Extract all receipt line items or transactions from this receipt/statement image. Also extract the printed receipt grand total as "receiptTotal" (null if not a receipt or not shown) and per-item amount legibility "confidence" ("high", "medium", or "low"). ${rulesHint} Return ONLY valid JSON with this exact schema: {"source": "Store or Bank Name", "channel": "M-PAiSA or BSP Card or Cash", "receiptTotal": 65.80, "items": [{"date": "YYYY-MM-DD", "desc": "Merchant or transaction description", "category": "One of: ${allowedCatsStr}", "type": "expense or income", "amount": 12.50, "confidence": "high"}]}`;
+    const prompt = `Extract all receipt line items or transactions from this receipt/statement image. Also extract the printed receipt grand total as "receiptTotal" (null if not a receipt or not shown) and per-item amount legibility as "confidence". ${rulesHint}`;
     const base64Data = payloadPart.split(',')[1];
     const mimeType = payloadPart.split(';')[0].split(':')[1];
 
@@ -928,7 +999,7 @@ async function extractItemsWithGemini(apiKey, mode, payloadPart, statusCallback)
       onStatus: statusCallback,
       body: {
         contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: base64Data } }] }],
-        generationConfig: { responseMimeType: 'application/json' }
+        generationConfig: { responseMimeType: 'application/json', responseSchema: receiptSchema }
       }
     });
 
@@ -964,14 +1035,19 @@ async function processUploadedFile() {
       const entry = uploadedFilesQueue[fIdx];
       const fileTag = uploadedFilesQueue.length > 1 ? `[${fIdx + 1}/${uploadedFilesQueue.length} ${entry.name}] ` : '';
       let fileRows = [];
+      const isScannedPdf = entry.kind === 'pdf' && !(entry.pdfText && entry.pdfText.trim()) && entry.pageImages && entry.pageImages.length > 0;
 
       // 1. Try Gemini AI first when key is configured
       if (apiKey) {
         try {
-          status.textContent = `${fileTag}Extracting with Gemini 3.5 Flash-Lite...`;
-          const payload = entry.kind === 'pdf' ? entry.pdfText : entry.base64;
-          if (payload && payload.trim()) {
-            const parsed = await extractItemsWithGemini(apiKey, entry.kind, payload, msg => {
+          const geminiMode = isScannedPdf ? 'pdf-scan' : entry.kind;
+          const payload = geminiMode === 'pdf' ? entry.pdfText : (geminiMode === 'pdf-scan' ? entry.pageImages : entry.base64);
+          const hasPayload = geminiMode === 'pdf-scan' ? payload.length > 0 : !!(payload && payload.trim());
+          status.textContent = isScannedPdf
+            ? `${fileTag}Extracting scanned pages with Gemini vision...`
+            : `${fileTag}Extracting with Gemini 3.5 Flash-Lite...`;
+          if (hasPayload) {
+            const parsed = await extractItemsWithGemini(apiKey, geminiMode, payload, msg => {
               status.textContent = `${fileTag}${msg}`;
             });
             if (!firstDetectedSource && parsed.source) firstDetectedSource = parsed.source;
@@ -1017,12 +1093,39 @@ async function processUploadedFile() {
         }
       }
 
-      // 2. Offline parser path (if no API key or Gemini returned 0 rows / failed)
+      // 2. Offline parser path (if no API key, Gemini returned 0 rows, or Gemini failed)
       if (fileRows.length === 0) {
-        if (entry.kind === 'pdf') {
+        if (entry.kind === 'pdf' && entry.pdfText && entry.pdfText.trim()) {
+          fileRows = parseStatementTextLocally(entry.pdfText, entry.channelHint || defaultChan);
+        } else if (entry.kind === 'pdf' && entry.pageImages && entry.pageImages.length > 0 && window.Tesseract) {
+          // Scanned PDF, and Gemini either wasn't available or didn't come
+          // through for it — OCR the pages already rendered at upload time
+          // (this is now the only place Tesseract still runs for PDFs).
           const chanForFile = entry.channelHint || defaultChan;
-          if (entry.pdfText && entry.pdfText.trim()) {
-            fileRows = parseStatementTextLocally(entry.pdfText, chanForFile);
+          status.textContent = `${fileTag}Gemini unavailable — running offline OCR on scanned pages...`;
+          let ocrPagesText = [];
+          for (let p = 0; p < entry.pageImages.length; p++) {
+            if (jobToken !== scannerJobToken) return;
+            status.textContent = `${fileTag}Offline OCR — page ${p + 1} of ${entry.pageImages.length}...`;
+            try {
+              const ocrRes = await Tesseract.recognize(entry.pageImages[p], 'eng', {
+                logger: m => {
+                  if (jobToken !== scannerJobToken) return;
+                  if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+                    status.textContent = `${fileTag}OCR page ${p + 1}/${entry.pageImages.length} — ${Math.round(m.progress * 100)}%`;
+                  }
+                }
+              });
+              const pageText = (ocrRes?.data?.text || '').trim();
+              if (pageText) ocrPagesText.push(`--- Page ${p + 1} ---\n${pageText}`);
+            } catch (ocrErr) {
+              console.error('Fallback page OCR error:', entry.name, ocrErr);
+            }
+          }
+          const ocrText = ocrPagesText.join('\n\n');
+          if (ocrText) {
+            ocrLogParts.push(`=== ${entry.name} (OCR fallback) ===\n${ocrText}`);
+            fileRows = parseStatementTextLocally(ocrText, chanForFile);
           }
         } else if (entry.kind === 'image' && entry.base64 && window.Tesseract) {
           status.textContent = `${fileTag}Running offline Tesseract receipt OCR...`;
